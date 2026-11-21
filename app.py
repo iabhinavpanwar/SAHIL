@@ -42,7 +42,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=os.environ.get('FLASK_ENV') == 'production',
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=4),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     MAX_CONTENT_LENGTH=10 * 1024 * 1024,  # 10 MB upload limit
 )
 
@@ -1564,6 +1564,9 @@ def client_submit_checkin():
         'reviewed':    False,
         'date':        datetime.now(timezone.utc),
     })
+    _push_notify('admin', '📋 New Check-In',
+                 f"{session.get('client_name', 'A client')} submitted a check-in",
+                 '/admin', 'checkin')
     return jsonify({'status': 'submitted', '_id': str(result.inserted_id)})
 
 # ── ADMIN API — CHECK-INS ─────────────────────────────────────────────────────
@@ -1662,6 +1665,10 @@ def client_send_message():
         'read_by_trainer': False,
         'read_by_client':  True,
     })
+    if text:
+        _push_notify('admin', '💬 New Message',
+                     f"{session.get('client_name', 'A client')}: {text[:80]}",
+                     '/admin', 'message')
     return jsonify({'status': 'sent', '_id': str(result.inserted_id)})
 
 # ── ADMIN API — MESSAGES ───────────────────────────────────────────────────
@@ -1792,6 +1799,9 @@ def client_log_progress():
     if len(entry) <= 4:
         return jsonify({'error': 'At least one measurement required'}), 400
     result = measurements_col.insert_one(entry)
+    _push_notify('admin', '📏 New Measurements',
+                 f"{session.get('client_name', 'A client')} logged body measurements",
+                 '/admin', 'progress')
     return jsonify({'status': 'logged', '_id': str(result.inserted_id)})
 
 @app.route('/api/client/progress/<pid>', methods=['DELETE'])
@@ -2415,6 +2425,9 @@ def client_book_session():
         'status':       'pending',
         'created':      datetime.now(timezone.utc),
     })
+    _push_notify('admin', '📅 New Session Request',
+                 f"{session.get('client_name', 'A client')} booked {stype} on {to_ist(dt)}",
+                 '/admin', 'session')
     return jsonify({'status': 'booked', '_id': str(result.inserted_id)})
 
 @app.route('/api/client/sessions/<sid>', methods=['DELETE'])
@@ -4267,6 +4280,9 @@ def submit_bug():
         'admin_action': '',
         'date':        datetime.now(timezone.utc),
     })
+    _push_notify('admin', '🐛 New Bug Report',
+                 f'{name} reported a {severity} issue on {page}: {desc[:60]}',
+                 '/admin', 'bug')
     return jsonify({'status': 'submitted'})
 
 @app.route('/api/bugs', methods=['GET'])
