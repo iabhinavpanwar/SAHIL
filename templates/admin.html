@@ -5118,6 +5118,22 @@
       })();
     </script>
     <script>
+      // ── ADMIN PUSH SUBSCRIPTION ──────────────────────────────────────────────────
+      async function subscribeAdminPush() {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+        try {
+          const { data } = await api('/api/admin/vapid_public_key');
+          if (!data.key) return;
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: data.key,
+          });
+          await api('/api/admin/push/subscribe', 'POST', sub.toJSON());
+        } catch(e) { /* push not available */ }
+      }
+      subscribeAdminPush();
+
       // ── SCRIPT (unchanged, keep as is) ──────────────────────────────────────────
       const api = async (url, method = "GET", body = null) => {
         const opts = {
