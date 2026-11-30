@@ -29,7 +29,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=Bebas+Neue&display=swap"
       rel="stylesheet"
     />
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <style>
       /* ══════════════════════════════════════════════════════════════════════════
    ADMIN PANEL — FULLY RESPONSIVE STYLESHEET
@@ -8688,7 +8688,7 @@ Choose an option (1, 2, or 3):`;
         try {
           const { ok, data } = await api('/api/admin/clients');
           if (ok && data) {
-            const client = data.find(c => c.client_id === clientId);
+            const client = data.find(c => c._id === clientId);
             return client ? client.name : clientId;
           }
         } catch(e) {
