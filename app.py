@@ -4768,7 +4768,7 @@ def admin_log_walkin():
     notes       = s(b.get('notes', ''), 300)
     
     # Auto-fetch client name from database if not provided (for QR scan)
-    if entry_type == 'member' and client_id and not client_name and users_col:
+    if entry_type == 'member' and client_id and not client_name and users_col is not None:
         oid = safe_oid(client_id)
         if oid:
             user = users_col.find_one({'_id': oid}, {'name': 1})

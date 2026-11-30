@@ -8781,12 +8781,10 @@ Choose an option (1, 2, or 3):`;
         
         // Check session limit if subscription has one
         if (activeSub && activeSub.session_limit) {
-          // Count check-ins for this subscription period
-          const { data: walkins } = await api('/api/admin/gym/walkins');
+          // Count check-ins for this subscription period (optimized query with date filter)
+          const { data: walkins } = await api(`/api/admin/gym/walkins?date=${activeSub.start_date}`);
           const sessionsUsed = walkins ? walkins.filter(w => 
-            w.client_id === clientId &&
-            w.date >= activeSub.start_date &&
-            w.date <= activeSub.end_date
+            w.client_id === clientId
           ).length : 0;
           
           if (sessionsUsed >= activeSub.session_limit) {
