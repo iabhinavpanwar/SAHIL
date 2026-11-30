@@ -2571,6 +2571,19 @@
             <i class="fas fa-bug"></i> Bug Reports
             <span class="badge-count" id="bugsCount"></span>
           </button>
+          <!-- GYM FEATURES -->
+          <button class="sidebar-btn" data-tab="gym_plans">
+            <i class="fas fa-id-card"></i> Membership Plans
+          </button>
+          <button class="sidebar-btn" data-tab="gym_subs">
+            <i class="fas fa-dumbbell"></i> Subscriptions
+          </button>
+          <button class="sidebar-btn" data-tab="gym_walkins">
+            <i class="fas fa-door-open"></i> Walk-In Log
+          </button>
+          <button class="sidebar-btn" data-tab="gym_guests">
+            <i class="fas fa-file-invoice-dollar"></i> Guest Invoices
+          </button>
         </nav>
         <a href="{{ url_for('logout') }}" class="sidebar-logout"
           ><i class="fas fa-sign-out-alt"></i> Logout</a
@@ -2599,6 +2612,8 @@
             <div id="todayView" style="margin-bottom: 1.75rem"></div>
             <!-- INACTIVE BANNER -->
             <div id="inactiveBanner"></div>
+            <!-- EXPIRING MEMBERSHIPS ALERT -->
+            <div id="expiringMembershipsAlert" style="margin-bottom:1.75rem"></div>
             <div class="stats-row" id="dashStats">
               <div class="dash-stat">
                 <i class="fas fa-eye"></i>
@@ -3661,9 +3676,63 @@
             </div>
             <div class="items-list" id="mealPlansList"></div>
           </div>
+
+          <!-- ── GYM: MEMBERSHIP PLANS ──────────────────────────────────────── -->
+          <div class="tab-panel" id="tab-gym_plans">
+            <div class="panel-header">
+              <h3>Membership Plans</h3>
+              <button class="btn btn-primary" onclick="openGymPlanModal()">+ New Plan</button>
+            </div>
+            <div class="items-list" id="gymPlansList"></div>
+          </div>
+
+          <!-- ── GYM: SUBSCRIPTIONS ──────────────────────────────────────────── -->
+          <div class="tab-panel" id="tab-gym_subs">
+            <div class="panel-header">
+              <h3>Member Subscriptions</h3>
+              <button class="btn btn-primary" onclick="openGymSubModal()">+ Assign Plan</button>
+            </div>
+            <div style="display:flex;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap;align-items:center">
+              <select id="gymSubStatusFilter" onchange="loadGymSubs()" style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:.45rem .75rem;font-size:.85rem">
+                <option value="">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="expired">Expired</option>
+                <option value="paused">Paused</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+            <div class="items-list" id="gymSubsList"></div>
+          </div>
+
+          <!-- ── GYM: WALK-IN LOG ────────────────────────────────────────────── -->
+          <div class="tab-panel" id="tab-gym_walkins">
+            <div class="panel-header">
+              <h3>Walk-In / Attendance Log</h3>
+              <button class="btn btn-primary" onclick="openWalkinModal()">+ Log Entry</button>
+            </div>
+            <div style="display:flex;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap;align-items:center">
+              <input type="date" id="walkinDateFilter" style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:.45rem .75rem;font-size:.85rem" onchange="loadWalkins()" />
+              <button class="btn btn-sm btn-outline" onclick="document.getElementById('walkinDateFilter').value='';loadWalkins()">Clear</button>
+            </div>
+            <div class="items-list" id="walkinsList"></div>
+          </div>
+
+          <!-- ── GYM: GUEST INVOICES ─────────────────────────────────────────── -->
+          <div class="tab-panel" id="tab-gym_guests">
+            <div class="panel-header">
+              <h3>Guest / Day-Pass Invoices</h3>
+              <button class="btn btn-primary" onclick="openGuestInvoiceModal()">+ New Invoice</button>
+            </div>
+            <div class="items-list" id="guestInvoicesList"></div>
+          </div>
+
         </div>
       </div>
     </div>
+
+    <!-- ── GYM TAB PANELS ─────────────────────────────────────────────────────── -->
+
+    <!-- MEMBERSHIP PLANS TAB (injected outside main admin-content wrapper intentionally to match structure) -->
 
     <!-- ── MODALS (kept exactly as original, no changes needed) ──────────────── -->
     <!-- Announcement Modal -->
@@ -4775,6 +4844,260 @@
         <p id="markPaidMsg" class="form-msg"></p>
       </div>
     </div>
+
+    <!-- ── GYM: Membership Plan Modal ──────────────────────────────────────── -->
+    <div class="modal" id="gymPlanModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3 id="gymPlanModalTitle">New Membership Plan</h3>
+          <button onclick="closeModal('gymPlanModal')">&times;</button>
+        </div>
+        <input type="hidden" id="gymPlanId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label>Plan Name *</label>
+            <input type="text" id="gymPlanName" maxlength="200" placeholder="e.g. Monthly Basic" />
+          </div>
+          <div class="form-group">
+            <label>Price (₹) *</label>
+            <input type="number" id="gymPlanPrice" min="0" step="0.01" placeholder="1500" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Duration (days) *</label>
+            <input type="number" id="gymPlanDuration" min="1" value="30" />
+          </div>
+          <div class="form-group">
+            <label>Session Limit (blank = unlimited)</label>
+            <input type="number" id="gymPlanSessions" min="0" placeholder="Leave blank for unlimited" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <textarea id="gymPlanDesc" rows="2" maxlength="500" placeholder="What's included..."></textarea>
+        </div>
+        <div class="form-group">
+          <label>Status</label>
+          <select id="gymPlanActive">
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+        </div>
+        <p id="gymPlanMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('gymPlanModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="saveGymPlan()">Save Plan</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── GYM: Assign Subscription Modal ──────────────────────────────────── -->
+    <div class="modal" id="gymSubModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>Assign Membership</h3>
+          <button onclick="closeModal('gymSubModal')">&times;</button>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Client *</label>
+            <select id="gymSubClientId"></select>
+          </div>
+          <div class="form-group">
+            <label>Membership Plan *</label>
+            <select id="gymSubPlanId"></select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Start Date *</label>
+            <input type="date" id="gymSubStart" />
+          </div>
+          <div class="form-group">
+            <label>Payment Status</label>
+            <select id="gymSubPayStatus">
+              <option value="unpaid">Unpaid</option>
+              <option value="paid">Paid</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Payment Method</label>
+            <input type="text" id="gymSubPayMethod" maxlength="100" placeholder="UPI / Cash / Card" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Notes</label>
+          <textarea id="gymSubNotes" rows="2" maxlength="500"></textarea>
+        </div>
+        <p id="gymSubMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('gymSubModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="saveGymSub()">Assign</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── GYM: Edit Subscription Modal ────────────────────────────────────── -->
+    <div class="modal" id="gymSubEditModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>Edit Subscription</h3>
+          <button onclick="closeModal('gymSubEditModal')">&times;</button>
+        </div>
+        <input type="hidden" id="gymSubEditId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label>Status</label>
+            <select id="gymSubEditStatus">
+              <option value="active">Active</option>
+              <option value="expired">Expired</option>
+              <option value="paused">Paused</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Payment Status</label>
+            <select id="gymSubEditPayStatus">
+              <option value="unpaid">Unpaid</option>
+              <option value="paid">Paid</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Payment Method</label>
+            <input type="text" id="gymSubEditPayMethod" maxlength="100" />
+          </div>
+          <div class="form-group">
+            <label>End Date</label>
+            <input type="date" id="gymSubEditEndDate" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Notes</label>
+          <textarea id="gymSubEditNotes" rows="2" maxlength="500"></textarea>
+        </div>
+        <p id="gymSubEditMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('gymSubEditModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="updateGymSub()">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── GYM: Walk-In Log Modal ───────────────────────────────────────────── -->
+    <div class="modal" id="walkinModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>Log Walk-In</h3>
+          <button onclick="closeModal('walkinModal')">&times;</button>
+        </div>
+        <div class="form-group">
+          <label>Entry Type</label>
+          <select id="walkinEntryType" onchange="toggleWalkinFields()">
+            <option value="member">Registered Member</option>
+            <option value="guest">Guest</option>
+            <option value="day_pass">Day Pass</option>
+          </select>
+        </div>
+        <div id="walkinMemberFields">
+          <div class="form-group">
+            <label>Select Client</label>
+            <select id="walkinClientId">
+              <option value="">— pick a client —</option>
+            </select>
+          </div>
+        </div>
+        <div id="walkinGuestFields" style="display:none">
+          <div class="form-row">
+            <div class="form-group">
+              <label>Guest Name *</label>
+              <input type="text" id="walkinGuestName" maxlength="200" />
+            </div>
+            <div class="form-group">
+              <label>Phone</label>
+              <input type="text" id="walkinGuestPhone" maxlength="50" />
+            </div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Notes</label>
+          <input type="text" id="walkinNotes" maxlength="300" placeholder="Optional" />
+        </div>
+        <p id="walkinMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('walkinModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="saveWalkin()">Log Entry</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── GYM: Guest Invoice Modal ─────────────────────────────────────────── -->
+    <div class="modal" id="guestInvoiceModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>New Guest Invoice</h3>
+          <button onclick="closeModal('guestInvoiceModal')">&times;</button>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Guest Name *</label>
+            <input type="text" id="gInvGuestName" maxlength="200" placeholder="Full name" />
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input type="text" id="gInvGuestPhone" maxlength="50" placeholder="+91 ..." />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Amount (₹) *</label>
+            <input type="number" id="gInvAmount" min="0" step="0.01" placeholder="200" />
+          </div>
+          <div class="form-group">
+            <label>Purpose</label>
+            <input type="text" id="gInvPurpose" maxlength="200" value="Day Pass" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Notes</label>
+          <textarea id="gInvNotes" rows="2" maxlength="500"></textarea>
+        </div>
+        <p id="gInvMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('guestInvoiceModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="saveGuestInvoice()">Create Invoice</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── GYM: Mark Guest Invoice Paid Modal ───────────────────────────────── -->
+    <div class="modal" id="guestMarkPaidModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3>Mark Guest Invoice Paid</h3>
+          <button onclick="closeModal('guestMarkPaidModal')">&times;</button>
+        </div>
+        <input type="hidden" id="guestMarkPaidId" />
+        <div class="form-group">
+          <label>Payment Method</label>
+          <select id="guestMarkPaidMethod">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Card">Card</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+          </select>
+        </div>
+        <p id="guestMarkPaidMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('guestMarkPaidModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="doMarkGuestPaid()">Confirm Paid</button>
+        </div>
+      </div>
+    </div>
     <!-- ══════════════════════════════════════════════════════════════════════
      THEME COLOR FEATURE — HTML + CSS + JS
      Paste this entire block right BEFORE the closing </body> tag in admin.html
@@ -5281,6 +5604,10 @@
           announcements: loadAnnouncements,
           community: loadCommunityPosts,
           bugs: loadAdminBugs,
+          gym_plans:   loadGymPlans,
+          gym_subs:    loadGymSubs,
+          gym_walkins: loadWalkins,
+          gym_guests:  loadGuestInvoices,
         };
         loaders[name]?.();
       }
@@ -5496,6 +5823,7 @@
         loadInactiveClients().then((data) =>
           renderInactiveBanner(data, "inactiveBanner"),
         );
+        loadExpiringMemberships();
         const [visitsRes, revenueRes] = await Promise.all([
           api("/api/admin/visits/stats"),
           api("/api/admin/invoices/stats"),
@@ -5519,6 +5847,37 @@
     <div class="dash-stat"><i class="fas fa-file-invoice" style="color:var(--danger)"></i><div><span>${rev.unpaid_count || 0}</span><label>Unpaid Invoices</label></div></div>`;
         // Update sidebar badge counts
         refreshSidebarBadges();
+      }
+
+      async function loadExpiringMemberships() {
+        const wrap = document.getElementById('expiringMembershipsAlert');
+        if (!wrap) return;
+        const { data } = await api('/api/admin/gym/subscriptions/expiring');
+        if (!data || !data.length) { wrap.innerHTML = ''; return; }
+        const urgent = data.filter(s => s.days_remaining <= 3);
+        const soon = data.filter(s => s.days_remaining > 3);
+        const renderList = (subs, color, icon) => subs.map(s => 
+          `<div style="display:flex;justify-content:space-between;align-items:center;padding:0.5rem 0;border-bottom:1px solid rgba(255,255,255,0.05);gap:1rem">
+            <div style="flex:1;min-width:0">
+              <strong style="font-size:0.9rem;display:block">${esc(s.client_name)}</strong>
+              <span style="font-size:0.75rem;color:var(--text3)">${esc(s.plan_name)} expires ${esc(s.end_date)}</span>
+            </div>
+            <span style="font-size:0.85rem;font-weight:700;color:${color};white-space:nowrap">${s.days_remaining} day${s.days_remaining === 1 ? '' : 's'}</span>
+            <button class="btn btn-sm btn-outline" onclick="switchTab('gym_subs')" style="font-size:0.7rem;padding:0.3rem 0.6rem">View</button>
+          </div>`
+        ).join('');
+        wrap.innerHTML = `
+          <div style="background:linear-gradient(135deg, rgba(255,68,68,0.1), rgba(255,180,77,0.1));border:1px solid rgba(255,68,68,0.2);border-radius:var(--radius);padding:1.25rem">
+            <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1rem">
+              <i class="fas fa-exclamation-triangle" style="font-size:1.5rem;color:#ff4444"></i>
+              <div>
+                <h4 style="font-size:1rem;font-weight:700;margin:0">⚠️ Memberships Expiring Soon</h4>
+                <p style="font-size:0.8rem;color:var(--text2);margin:0.25rem 0 0">${data.length} membership${data.length === 1 ? '' : 's'} expiring in the next 7 days</p>
+              </div>
+            </div>
+            ${urgent.length ? `<div style="margin-bottom:0.75rem"><strong style="color:#ff4444;font-size:0.85rem;text-transform:uppercase;letter-spacing:0.08em">🔥 Urgent (≤3 days)</strong>${renderList(urgent, '#ff4444')}</div>` : ''}
+            ${soon.length ? `<div><strong style="color:#ffb74d;font-size:0.85rem;text-transform:uppercase;letter-spacing:0.08em">Coming Up</strong>${renderList(soon, '#ffb74d')}</div>` : ''}
+          </div>`;
       }
 
       async function refreshSidebarBadges() {
@@ -8053,6 +8412,309 @@
           await api('/api/admin/bugs/' + id, 'DELETE');
           await loadAdminBugs();
         });
+      }
+
+      // ═══════════════════════════════════════════════════════════════════════
+      // GYM FEATURES JS
+      // ═══════════════════════════════════════════════════════════════════════
+
+      // ── MEMBERSHIP PLANS ────────────────────────────────────────────────────
+
+      async function loadGymPlans() {
+        const { data } = await api('/api/admin/gym/plans');
+        const list = document.getElementById('gymPlansList');
+        if (!data.length) { list.innerHTML = '<p class="empty-state">No plans yet. Create one to get started.</p>'; return; }
+        const statusBadge = p => p.active ? 'active' : 'inactive';
+        list.innerHTML = data.map(p => `
+          <div class="item-row" style="flex-wrap:wrap;gap:0.75rem">
+            <div class="item-info" style="min-width:160px">
+              <strong>${esc(p.name)}</strong>
+              <span>${esc(p.description || '')} &middot; ${esc(String(p.duration_days))} days${p.session_limit ? ' &middot; ' + esc(String(p.session_limit)) + ' sessions' : ' &middot; Unlimited sessions'}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">
+              <span style="font-size:1.1rem;font-weight:700;color:var(--primary)">₹${esc(String(p.price))}</span>
+              <span class="item-badge ${statusBadge(p)}">${p.active ? 'Active' : 'Inactive'}</span>
+              <button class="btn btn-sm btn-outline" onclick="editGymPlan(${JSON.stringify(p).replace(/"/g,'&quot;')})"><i class="fas fa-edit"></i></button>
+              <button class="btn btn-sm btn-danger" onclick="deleteGymPlan('${p._id}',this)"><i class="fas fa-trash"></i></button>
+            </div>
+          </div>`).join('');
+      }
+
+      function openGymPlanModal(plan) {
+        document.getElementById('gymPlanId').value = '';
+        document.getElementById('gymPlanName').value = '';
+        document.getElementById('gymPlanPrice').value = '';
+        document.getElementById('gymPlanDuration').value = '30';
+        document.getElementById('gymPlanSessions').value = '';
+        document.getElementById('gymPlanDesc').value = '';
+        document.getElementById('gymPlanActive').value = 'true';
+        document.getElementById('gymPlanMsg').textContent = '';
+        document.getElementById('gymPlanModalTitle').textContent = 'New Membership Plan';
+        openModal('gymPlanModal');
+      }
+
+      function editGymPlan(p) {
+        document.getElementById('gymPlanId').value = p._id;
+        document.getElementById('gymPlanName').value = p.name || '';
+        document.getElementById('gymPlanPrice').value = p.price || '';
+        document.getElementById('gymPlanDuration').value = p.duration_days || 30;
+        document.getElementById('gymPlanSessions').value = p.session_limit || '';
+        document.getElementById('gymPlanDesc').value = p.description || '';
+        document.getElementById('gymPlanActive').value = p.active ? 'true' : 'false';
+        document.getElementById('gymPlanMsg').textContent = '';
+        document.getElementById('gymPlanModalTitle').textContent = 'Edit Membership Plan';
+        openModal('gymPlanModal');
+      }
+
+      async function saveGymPlan() {
+        const id    = document.getElementById('gymPlanId').value;
+        const name  = document.getElementById('gymPlanName').value.trim();
+        const price = document.getElementById('gymPlanPrice').value;
+        if (!name || !price) { msg('gymPlanMsg', 'Name and price are required', false); return; }
+        const body = {
+          name,
+          price: parseFloat(price),
+          duration_days: parseInt(document.getElementById('gymPlanDuration').value) || 30,
+          session_limit: document.getElementById('gymPlanSessions').value ? parseInt(document.getElementById('gymPlanSessions').value) : null,
+          description: document.getElementById('gymPlanDesc').value,
+          active: document.getElementById('gymPlanActive').value === 'true',
+        };
+        const { ok } = id
+          ? await api(`/api/admin/gym/plans/${id}`, 'PUT', body)
+          : await api('/api/admin/gym/plans', 'POST', body);
+        if (ok) { closeModal('gymPlanModal'); loadGymPlans(); }
+        else msg('gymPlanMsg', 'Save failed', false);
+      }
+
+      async function deleteGymPlan(id, btnEl) {
+        if (!confirm('Delete this plan?')) return;
+        await act(btnEl, async () => { await api(`/api/admin/gym/plans/${id}`, 'DELETE'); await loadGymPlans(); });
+      }
+
+      // ── SUBSCRIPTIONS ────────────────────────────────────────────────────────
+
+      async function loadGymSubs() {
+        const filter = document.getElementById('gymSubStatusFilter')?.value || '';
+        const { data } = await api('/api/admin/gym/subscriptions');
+        const list = document.getElementById('gymSubsList');
+        const rows = filter ? data.filter(s => s.status === filter) : data;
+        if (!rows.length) { list.innerHTML = '<p class="empty-state">No subscriptions yet.</p>'; return; }
+        const sc = { active: 'active', expired: 'inactive', paused: 'draft', cancelled: 'inactive' };
+        const pc = { paid: 'active', unpaid: 'draft' };
+        list.innerHTML = rows.map(s => `
+          <div class="item-row" style="flex-wrap:wrap;gap:0.75rem">
+            <div class="item-info" style="min-width:160px">
+              <strong>${esc(s.client_name || 'Client')}</strong>
+              <span>${esc(s.plan_name)} &middot; ${esc(s.start_date)} → ${esc(s.end_date)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">
+              <span style="font-size:1rem;font-weight:700;color:var(--primary)">₹${esc(String(s.plan_price))}</span>
+              <span class="item-badge ${sc[s.status] || 'draft'}">${esc(s.status)}</span>
+              <span class="item-badge ${pc[s.payment_status] || 'draft'}">${esc(s.payment_status || 'unpaid')}</span>
+              <button class="btn btn-sm btn-outline" onclick="openGymSubEdit(${JSON.stringify(s).replace(/"/g,'&quot;')})"><i class="fas fa-edit"></i></button>
+              <button class="btn btn-sm btn-danger" onclick="deleteGymSub('${s._id}',this)"><i class="fas fa-trash"></i></button>
+            </div>
+          </div>`).join('');
+      }
+
+      async function openGymSubModal() {
+        const [{ data: clients }, { data: plans }] = await Promise.all([
+          api('/api/admin/clients'),
+          api('/api/admin/gym/plans'),
+        ]);
+        const clientSel = document.getElementById('gymSubClientId');
+        clientSel.innerHTML = clients.length
+          ? clients.map(c => `<option value="${c._id}" data-name="${esc(c.name)}">${esc(c.name)}</option>`).join('')
+          : '<option value="">No clients</option>';
+        const planSel = document.getElementById('gymSubPlanId');
+        const activePlans = plans.filter(p => p.active);
+        planSel.innerHTML = activePlans.length
+          ? activePlans.map(p => `<option value="${p._id}">${esc(p.name)} — ₹${esc(String(p.price))}</option>`).join('')
+          : '<option value="">No active plans</option>';
+        document.getElementById('gymSubStart').value = new Date().toISOString().split('T')[0];
+        document.getElementById('gymSubPayStatus').value = 'unpaid';
+        document.getElementById('gymSubPayMethod').value = '';
+        document.getElementById('gymSubNotes').value = '';
+        document.getElementById('gymSubMsg').textContent = '';
+        openModal('gymSubModal');
+      }
+
+      async function saveGymSub() {
+        const clientSel = document.getElementById('gymSubClientId');
+        const client_id = clientSel.value;
+        const client_name = clientSel.options[clientSel.selectedIndex]?.dataset.name || '';
+        const plan_id = document.getElementById('gymSubPlanId').value;
+        if (!client_id || !plan_id) { msg('gymSubMsg', 'Client and plan required', false); return; }
+        const body = {
+          client_id, client_name, plan_id,
+          start_date: document.getElementById('gymSubStart').value,
+          payment_status: document.getElementById('gymSubPayStatus').value,
+          payment_method: document.getElementById('gymSubPayMethod').value,
+          notes: document.getElementById('gymSubNotes').value,
+        };
+        const { ok } = await api('/api/admin/gym/subscriptions', 'POST', body);
+        if (ok) { closeModal('gymSubModal'); loadGymSubs(); }
+        else msg('gymSubMsg', 'Save failed', false);
+      }
+
+      function openGymSubEdit(s) {
+        document.getElementById('gymSubEditId').value = s._id;
+        document.getElementById('gymSubEditStatus').value = s.status || 'active';
+        document.getElementById('gymSubEditPayStatus').value = s.payment_status || 'unpaid';
+        document.getElementById('gymSubEditPayMethod').value = s.payment_method || '';
+        document.getElementById('gymSubEditEndDate').value = s.end_date || '';
+        document.getElementById('gymSubEditNotes').value = s.notes || '';
+        document.getElementById('gymSubEditMsg').textContent = '';
+        openModal('gymSubEditModal');
+      }
+
+      async function updateGymSub() {
+        const id = document.getElementById('gymSubEditId').value;
+        const body = {
+          status: document.getElementById('gymSubEditStatus').value,
+          payment_status: document.getElementById('gymSubEditPayStatus').value,
+          payment_method: document.getElementById('gymSubEditPayMethod').value,
+          end_date: document.getElementById('gymSubEditEndDate').value,
+          notes: document.getElementById('gymSubEditNotes').value,
+        };
+        const { ok } = await api(`/api/admin/gym/subscriptions/${id}`, 'PUT', body);
+        if (ok) { closeModal('gymSubEditModal'); loadGymSubs(); }
+        else msg('gymSubEditMsg', 'Update failed', false);
+      }
+
+      async function deleteGymSub(id, btnEl) {
+        if (!confirm('Delete this subscription?')) return;
+        await act(btnEl, async () => { await api(`/api/admin/gym/subscriptions/${id}`, 'DELETE'); await loadGymSubs(); });
+      }
+
+      // ── WALK-IN LOG ──────────────────────────────────────────────────────────
+
+      async function loadWalkins() {
+        const dateVal = document.getElementById('walkinDateFilter')?.value || '';
+        const url = '/api/admin/gym/walkins' + (dateVal ? `?date=${dateVal}` : '');
+        const { data } = await api(url);
+        const list = document.getElementById('walkinsList');
+        if (!data.length) { list.innerHTML = '<p class="empty-state">No walk-ins recorded.</p>'; return; }
+        const typeLabel = { member: '👤 Member', guest: '👥 Guest', day_pass: '🎫 Day Pass' };
+        const sourceLabel = { admin: 'Admin', client: 'Self' };
+        list.innerHTML = data.map(w => `
+          <div class="item-row" style="flex-wrap:wrap;gap:0.75rem">
+            <div class="item-info" style="min-width:160px">
+              <strong>${esc(w.client_name || w.guest_name || 'Unknown')}</strong>
+              <span>${esc(typeLabel[w.entry_type] || w.entry_type)} &middot; ${esc(w.checkin_time)}${w.guest_phone ? ' &middot; ' + esc(w.guest_phone) : ''}${w.notes ? ' &middot; ' + esc(w.notes) : ''}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">
+              <span class="item-badge draft" style="font-size:0.65rem">${esc(sourceLabel[w.logged_by] || w.logged_by)}</span>
+              <button class="btn btn-sm btn-danger" onclick="deleteWalkin('${w._id}',this)"><i class="fas fa-trash"></i></button>
+            </div>
+          </div>`).join('');
+      }
+
+      async function openWalkinModal() {
+        const { data: clients } = await api('/api/admin/clients');
+        const sel = document.getElementById('walkinClientId');
+        sel.innerHTML = '<option value="">— pick a client —</option>' + clients.map(c => `<option value="${c._id}" data-name="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+        document.getElementById('walkinEntryType').value = 'member';
+        document.getElementById('walkinGuestName').value = '';
+        document.getElementById('walkinGuestPhone').value = '';
+        document.getElementById('walkinNotes').value = '';
+        document.getElementById('walkinMsg').textContent = '';
+        toggleWalkinFields();
+        openModal('walkinModal');
+      }
+
+      function toggleWalkinFields() {
+        const type = document.getElementById('walkinEntryType').value;
+        document.getElementById('walkinMemberFields').style.display = type === 'member' ? '' : 'none';
+        document.getElementById('walkinGuestFields').style.display = type === 'member' ? 'none' : '';
+      }
+
+      async function saveWalkin() {
+        const type = document.getElementById('walkinEntryType').value;
+        let body = { entry_type: type, notes: document.getElementById('walkinNotes').value };
+        if (type === 'member') {
+          const sel = document.getElementById('walkinClientId');
+          if (!sel.value) { msg('walkinMsg', 'Select a client', false); return; }
+          body.client_id = sel.value;
+          body.client_name = sel.options[sel.selectedIndex]?.dataset.name || '';
+        } else {
+          const name = document.getElementById('walkinGuestName').value.trim();
+          if (!name) { msg('walkinMsg', 'Guest name required', false); return; }
+          body.guest_name = name;
+          body.guest_phone = document.getElementById('walkinGuestPhone').value;
+        }
+        const { ok } = await api('/api/admin/gym/walkins', 'POST', body);
+        if (ok) { closeModal('walkinModal'); loadWalkins(); }
+        else msg('walkinMsg', 'Failed to log entry', false);
+      }
+
+      async function deleteWalkin(id, btnEl) {
+        if (!confirm('Delete this entry?')) return;
+        await act(btnEl, async () => { await api(`/api/admin/gym/walkins/${id}`, 'DELETE'); await loadWalkins(); });
+      }
+
+      // ── GUEST INVOICES ───────────────────────────────────────────────────────
+
+      async function loadGuestInvoices() {
+        const { data } = await api('/api/admin/gym/guest_invoices');
+        const list = document.getElementById('guestInvoicesList');
+        if (!data.length) { list.innerHTML = '<p class="empty-state">No guest invoices yet.</p>'; return; }
+        const sc = { unpaid: 'draft', paid: 'active' };
+        list.innerHTML = data.map(inv => `
+          <div class="item-row" style="flex-wrap:wrap;gap:0.75rem">
+            <div class="item-info" style="min-width:160px">
+              <strong>${esc(inv.guest_name)}${inv.guest_phone ? ' — ' + esc(inv.guest_phone) : ''}</strong>
+              <span>${esc(inv.purpose || 'Day Pass')} &middot; ${esc(inv.created)}${inv.paid_date ? ' &middot; Paid ' + esc(inv.paid_date) + ' via ' + esc(inv.payment_method || '') : ''}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">
+              <span style="font-size:1.1rem;font-weight:700;color:var(--primary)">₹${esc(String(inv.amount))}</span>
+              <span class="item-badge ${sc[inv.status] || 'draft'}">${esc(inv.status)}</span>
+              ${inv.status === 'unpaid' ? `<button class="btn btn-sm btn-outline" onclick="openGuestMarkPaid('${inv._id}')">Mark Paid</button>` : ''}
+              <button class="btn btn-sm btn-danger" onclick="deleteGuestInvoice('${inv._id}',this)"><i class="fas fa-trash"></i></button>
+            </div>
+          </div>`).join('');
+      }
+
+      async function openGuestInvoiceModal() {
+        ['gInvGuestName','gInvGuestPhone','gInvAmount','gInvNotes'].forEach(id => { const el = document.getElementById(id); if(el) el.value=''; });
+        document.getElementById('gInvPurpose').value = 'Day Pass';
+        document.getElementById('gInvMsg').textContent = '';
+        openModal('guestInvoiceModal');
+      }
+
+      async function saveGuestInvoice() {
+        const name   = document.getElementById('gInvGuestName').value.trim();
+        const amount = document.getElementById('gInvAmount').value;
+        if (!name || !amount) { msg('gInvMsg', 'Guest name and amount required', false); return; }
+        const body = {
+          guest_name:  name,
+          guest_phone: document.getElementById('gInvGuestPhone').value,
+          amount:      parseFloat(amount),
+          purpose:     document.getElementById('gInvPurpose').value,
+          notes:       document.getElementById('gInvNotes').value,
+        };
+        const { ok } = await api('/api/admin/gym/guest_invoices', 'POST', body);
+        if (ok) { closeModal('guestInvoiceModal'); loadGuestInvoices(); }
+        else msg('gInvMsg', 'Save failed', false);
+      }
+
+      function openGuestMarkPaid(id) {
+        document.getElementById('guestMarkPaidId').value = id;
+        document.getElementById('guestMarkPaidMsg').textContent = '';
+        openModal('guestMarkPaidModal');
+      }
+
+      async function doMarkGuestPaid() {
+        const id     = document.getElementById('guestMarkPaidId').value;
+        const method = document.getElementById('guestMarkPaidMethod').value;
+        const { ok } = await api(`/api/admin/gym/guest_invoices/${id}/mark_paid`, 'POST', { method });
+        if (ok) { closeModal('guestMarkPaidModal'); loadGuestInvoices(); }
+        else msg('guestMarkPaidMsg', 'Update failed', false);
+      }
+
+      async function deleteGuestInvoice(id, btnEl) {
+        if (!confirm('Delete this invoice?')) return;
+        await act(btnEl, async () => { await api(`/api/admin/gym/guest_invoices/${id}`, 'DELETE'); await loadGuestInvoices(); });
       }
     </script>
   </body>

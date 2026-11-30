@@ -2678,6 +2678,7 @@
     <button class="portal-nav-btn" data-ptab="badges"><i class="fas fa-medal"></i> Badges</button>
     <button class="portal-nav-btn" data-ptab="tips"><i class="fas fa-lightbulb"></i> Tips & Reports</button>
     <button class="portal-nav-btn" data-ptab="profile"><i class="fas fa-user-cog"></i> Profile</button>
+    <button class="portal-nav-btn" data-ptab="gym"><i class="fas fa-dumbbell"></i> My Membership</button>
     <a href="{{ url_for('client_logout') }}" class="portal-logout"><i class="fas fa-sign-out-alt"></i> Log Out</a>
   </aside>
 
@@ -3250,6 +3251,29 @@
       <div id="reportCardsList"><p class="empty-state">No report cards yet.</p></div>
     </div>
 
+    <!-- ── GYM MEMBERSHIP TAB ──────────────────────────────────────────────── -->
+    <div class="portal-tab" id="ptab-gym">
+      <div class="portal-header">
+        <h2>My Membership</h2>
+        <p>Your gym membership status and attendance history</p>
+      </div>
+
+      <!-- Membership Card -->
+      <div id="gymMembershipCard" style="margin-bottom:1.5rem"></div>
+
+      <!-- Self Check-In -->
+      <div class="form-section" style="margin-bottom:1.5rem">
+        <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:1rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border)">🏃 Today's Check-In</h4>
+        <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">Mark your gym visit for today. You can only check in once per day.</p>
+        <button class="btn btn-primary" id="selfCheckinBtn" onclick="doSelfCheckin()"><i class="fas fa-door-open"></i> Check In Now</button>
+        <p id="selfCheckinMsg" class="form-msg" style="margin-top:0.75rem"></p>
+      </div>
+
+      <!-- Attendance History -->
+      <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:0.75rem">📅 Recent Attendance</h4>
+      <div id="gymCheckinHistory"><p class="empty-state">Loading...</p></div>
+    </div>
+
   </main>
 </div>
 {% endblock %}
@@ -3308,6 +3332,7 @@ function switchTab(name) {
   if (name === 'goals') loadGoals();
   if (name === 'badges') loadBadges();
   if (name === 'tips') { loadTips(); loadReportCards(); loadSupplements(); loadPersonalRecords(); loadBodyFatChart(); }
+  if (name === 'gym') loadGymTab();
 }
 
 document.querySelectorAll('.portal-nav-btn[data-ptab]').forEach(btn => {
@@ -4755,5 +4780,104 @@ async function markAllNotifsRead() {
   await api('/api/client/notifications/read_all', 'POST');
   await openNotifPanel();
 }
+
+// ═══════════════════════════════════════════════════════════════════════
+// GYM MEMBERSHIP — CLIENT JS
+// ═══════════════════════════════════════════════════════════════════════
+
+async function loadGymTab() {
+  await Promise.all([loadMembershipCard(), loadClientCheckinHistory()]);
+}
+
+async function loadMembershipCard() {
+  const wrap = document.getElementById('gymMembershipCard');
+  if (!wrap) return;
+  const { data: sub } = await api('/api/client/gym/membership');
+  if (!sub) {
+    wrap.innerHTML = `<div style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;text-align:center">
+      <i class="fas fa-id-card" style="font-size:2rem;color:var(--text3);margin-bottom:0.75rem;display:block"></i>
+      <p style="color:var(--text2);font-size:0.95rem">No active membership found. Contact your trainer to get started.</p>
+    </div>`;
+    return;
+  }
+  const statusColor = { active: '#44cc88', expired: '#ff4444', paused: '#ffaa44', cancelled: '#888' };
+  const payColor = { paid: '#44cc88', unpaid: '#ffaa44' };
+  const color = statusColor[sub.status] || '#888';
+  const today = new Date().toISOString().split('T')[0];
+  const daysLeft = sub.end_date ? Math.max(0, Math.ceil((new Date(sub.end_date) - new Date(today)) / 86400000)) : null;
+  
+  // Show prominent expiry warning if <= 7 days
+  const expiryWarning = (daysLeft !== null && daysLeft <= 7 && daysLeft > 0) ? `
+    <div style="background:linear-gradient(135deg, rgba(255,68,68,0.1), rgba(255,180,77,0.1));border:1px solid rgba(255,68,68,0.3);border-radius:var(--radius-sm);padding:0.85rem;margin-top:1rem;display:flex;align-items:center;gap:0.75rem">
+      <i class="fas fa-exclamation-triangle" style="font-size:1.2rem;color:#ff4444"></i>
+      <div style="flex:1">
+        <strong style="display:block;font-size:0.9rem;color:#ff4444;margin-bottom:0.2rem">⚠️ Membership Expiring ${daysLeft === 1 ? 'Tomorrow' : 'in ' + daysLeft + ' Days'}</strong>
+        <span style="font-size:0.8rem;color:var(--text2)">Contact your trainer to renew and avoid interruption.</span>
+      </div>
+    </div>` : '';
+  
+  const expiredWarning = (sub.status === 'expired') ? `
+    <div style="background:rgba(255,68,68,0.1);border:1px solid rgba(255,68,68,0.3);border-radius:var(--radius-sm);padding:0.85rem;margin-top:1rem;display:flex;align-items:center;gap:0.75rem">
+      <i class="fas fa-times-circle" style="font-size:1.2rem;color:#ff4444"></i>
+      <div style="flex:1">
+        <strong style="display:block;font-size:0.9rem;color:#ff4444;margin-bottom:0.2rem">❌ Membership Expired</strong>
+        <span style="font-size:0.8rem;color:var(--text2)">Your membership has expired. Please contact your trainer to renew.</span>
+      </div>
+    </div>` : '';
+  
+  wrap.innerHTML = `
+    <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;position:relative;overflow:hidden">
+      <div style="position:absolute;top:0;left:0;right:0;height:3px;background:${color}"></div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:1rem">
+        <div>
+          <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:0.3rem">Membership Plan</div>
+          <div style="font-size:1.4rem;font-weight:800;color:var(--text)">${esc(sub.plan_name)}</div>
+          <div style="font-size:0.9rem;color:var(--text2);margin-top:0.25rem">Valid: ${esc(sub.start_date)} → ${esc(sub.end_date)}</div>
+          ${daysLeft !== null ? `<div style="font-size:0.85rem;margin-top:0.35rem;font-weight:600;color:${daysLeft <= 7 ? '#ff4444' : '#44cc88'}">${daysLeft > 0 ? daysLeft + ' days remaining' : 'Expired'}</div>` : ''}
+        </div>
+        <div style="text-align:right">
+          <span style="display:inline-block;padding:0.3rem 0.9rem;border-radius:999px;font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;background:${color}22;color:${color}">${esc(sub.status)}</span>
+          <div style="margin-top:0.5rem;font-size:0.8rem;font-weight:600;color:${payColor[sub.payment_status] || '#888'}">${sub.payment_status === 'paid' ? '✅ Paid' : '⏳ Payment Pending'}</div>
+        </div>
+      </div>
+      ${sub.session_limit ? `<div style="margin-top:1rem;font-size:0.85rem;color:var(--text2)">Session limit: <strong>${esc(String(sub.session_limit))}</strong></div>` : ''}
+      ${expiryWarning}
+      ${expiredWarning}
+    </div>`;
+}
+
+async function loadClientCheckinHistory() {
+  const wrap = document.getElementById('gymCheckinHistory');
+  if (!wrap) return;
+  const { data } = await api('/api/client/gym/checkin_history');
+  if (!data || !data.length) { wrap.innerHTML = '<p class="empty-state">No attendance records yet.</p>'; return; }
+  wrap.innerHTML = `<div style="display:flex;flex-direction:column;gap:0.5rem">` +
+    data.map(h => `
+      <div style="display:flex;justify-content:space-between;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.75rem 1rem">
+        <div>
+          <span style="font-weight:600;font-size:0.95rem">${esc(h.date)}</span>
+          <span style="font-size:0.8rem;color:var(--text2);margin-left:0.75rem">${esc(h.checkin_time)}</span>
+        </div>
+        <span style="font-size:0.75rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em">${h.logged_by === 'client' ? 'Self' : 'Admin'}</span>
+      </div>`).join('') + `</div>`;
+}
+
+async function doSelfCheckin() {
+  const btn = document.getElementById('selfCheckinBtn');
+  const msgEl = document.getElementById('selfCheckinMsg');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Checking in...'; }
+  const { ok, data } = await api('/api/client/gym/checkin', 'POST');
+  if (ok) {
+    if (msgEl) { msgEl.textContent = '✅ Checked in successfully!'; msgEl.className = 'form-msg success'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-check"></i> Checked In Today'; }
+    loadClientCheckinHistory();
+  } else {
+    const errMsg = data?.error || 'Check-in failed';
+    if (msgEl) { msgEl.textContent = errMsg === 'Already checked in today' ? '⚠️ You already checked in today.' : '❌ ' + errMsg; msgEl.className = 'form-msg error'; }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-door-open"></i> Check In Now'; }
+  }
+}
+
+// Hook gym tab into the tab-switcher — handled by switchTab() above
 </script>
 {% endblock %}

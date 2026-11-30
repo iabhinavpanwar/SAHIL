@@ -349,6 +349,11 @@ try:
     goals_col        = db['client_goals']
     report_cards_col = db['report_cards']
     supplements_col  = db['supplements']
+    # ── GYM FEATURES ──────────────────────────────────────────────────────────
+    gym_plans_col        = db['gym_membership_plans']
+    gym_subs_col         = db['gym_subscriptions']
+    gym_walkins_col      = db['gym_walkins']
+    gym_guest_inv_col    = db['gym_guest_invoices']
     logger.info("MongoDB connected")
 except Exception as e:
     logger.error(f"MongoDB failed: {e}")
@@ -358,6 +363,7 @@ except Exception as e:
     users_col = exercises_col = programs_col = checkins_col = None
     messages_col = sessions_col = measurements_col = payments_col = announcements_col = None
     push_subs_col = bugs_col = tips_col = goals_col = report_cards_col = supplements_col = None
+    gym_plans_col = gym_subs_col = gym_walkins_col = gym_guest_inv_col = None
 
 atexit.register(lambda: mongo_client.close() if mongo_client else None)
 
@@ -383,9 +389,66 @@ def _send_session_reminders():
         sessions_col.update_one({'_id': sess['_id']}, {'$set': {'reminder_sent': True}})
         logger.info('Push reminder sent for session %s', sess['_id'])
 
+def _check_membership_expiry():
+    """Auto-mark expired memberships and send expiring-soon notifications."""
+    if gym_subs_col is None:
+        return
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    
+    # 1. Mark subscriptions as expired if end_date has passed
+    expired = gym_subs_col.update_many(
+        {'status': 'active', 'end_date': {'$lt': today}},
+        {'$set': {'status': 'expired'}}
+    )
+    if expired.modified_count > 0:
+        logger.info(f'Marked {expired.modified_count} memberships as expired')
+    
+    # 2. Send expiry warning notifications (7 days before, 3 days before, 1 day before)
+    for days_before in [7, 3, 1]:
+        warn_date = (datetime.now(timezone.utc) + timedelta(days=days_before)).strftime('%Y-%m-%d')
+        expiring = gym_subs_col.find({
+            'status': 'active',
+            'end_date': warn_date,
+            f'expiry_notif_{days_before}d': {'$ne': True},
+        })
+        for sub in expiring:
+            client_id = sub.get('client_id')
+            if not client_id:
+                continue
+            plan_name = sub.get('plan_name', 'Membership')
+            end_date_str = sub.get('end_date', '')
+            if days_before == 1:
+                msg = f'Your {plan_name} expires tomorrow ({end_date_str}). Renew soon to avoid interruption.'
+            else:
+                msg = f'Your {plan_name} expires in {days_before} days ({end_date_str}). Contact your trainer to renew.'
+            _push_notify(str(client_id), '⚠️ Membership Expiring Soon', msg, '/client/dashboard', 'expiry_warning')
+            gym_subs_col.update_one(
+                {'_id': sub['_id']},
+                {'$set': {f'expiry_notif_{days_before}d': True}}
+            )
+            logger.info(f'Sent {days_before}-day expiry warning to client {client_id}')
+    
+    # 3. Send "expired today" notification
+    just_expired = gym_subs_col.find({
+        'status': 'expired',
+        'end_date': (datetime.now(timezone.utc) - timedelta(days=1)).strftime('%Y-%m-%d'),
+        'expired_notif_sent': {'$ne': True},
+    })
+    for sub in just_expired:
+        client_id = sub.get('client_id')
+        if not client_id:
+            continue
+        plan_name = sub.get('plan_name', 'Membership')
+        _push_notify(str(client_id), '❌ Membership Expired',
+                     f'Your {plan_name} has expired. Contact your trainer to renew.',
+                     '/client/dashboard', 'expired')
+        gym_subs_col.update_one({'_id': sub['_id']}, {'$set': {'expired_notif_sent': True}})
+        logger.info(f'Sent expired notification to client {client_id}')
+
 # Only start scheduler in the main process (not in gunicorn worker forks)
 if _scheduler_available and _scheduler is not None and os.environ.get('SERVER_SOFTWARE', '').startswith('gunicorn') is False:
     _scheduler.add_job(_send_session_reminders, 'interval', hours=1, id='session_reminders')
+    _scheduler.add_job(_check_membership_expiry, 'interval', hours=6, id='membership_expiry_check')
     _scheduler.start()
     atexit.register(lambda: _scheduler.shutdown(wait=False) if _scheduler.running else None)
 
@@ -4413,6 +4476,368 @@ def sitemap_xml():
     xml += '\n</urlset>'
     return xml, 200, {'Content-Type': 'application/xml; charset=utf-8'}
 
+# ═══════════════════════════════════════════════════════════════════════════════
+# GYM FEATURES — MEMBERSHIP PLANS, SUBSCRIPTIONS, WALK-INS, GUEST INVOICES
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# ── ADMIN — MEMBERSHIP PLANS ─────────────────────────────────────────────────
+
+@app.route('/api/admin/gym/plans', methods=['GET'])
+@login_required
+def admin_get_gym_plans():
+    if gym_plans_col is None:
+        return jsonify([]), 200
+    docs = list(gym_plans_col.find({}).sort('created', -1))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+    return jsonify(docs)
+
+@app.route('/api/admin/gym/plans', methods=['POST'])
+@login_required
+def admin_add_gym_plan():
+    if gym_plans_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    b = request.json or {}
+    name        = s(b.get('name', ''), 200)
+    price       = b.get('price', 0)
+    duration    = b.get('duration_days', 30)
+    description = s(b.get('description', ''), 500)
+    session_limit = b.get('session_limit', None)  # None = unlimited
+    if not name or not price:
+        return jsonify({'error': 'name and price required'}), 400
+    doc = {
+        'name':          name,
+        'price':         float(price),
+        'duration_days': int(duration),
+        'description':   description,
+        'session_limit': int(session_limit) if session_limit else None,
+        'active':        True,
+        'created':       datetime.now(timezone.utc),
+    }
+    res = gym_plans_col.insert_one(doc)
+    doc['_id'] = str(res.inserted_id)
+    return jsonify(doc), 201
+
+@app.route('/api/admin/gym/plans/<pid>', methods=['PUT'])
+@login_required
+def admin_update_gym_plan(pid):
+    if gym_plans_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(pid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    b = request.json or {}
+    upd = {}
+    if 'name'          in b: upd['name']          = s(b['name'], 200)
+    if 'price'         in b: upd['price']          = float(b['price'])
+    if 'duration_days' in b: upd['duration_days']  = int(b['duration_days'])
+    if 'description'   in b: upd['description']    = s(b['description'], 500)
+    if 'session_limit' in b: upd['session_limit']  = int(b['session_limit']) if b['session_limit'] else None
+    if 'active'        in b: upd['active']          = bool(b['active'])
+    gym_plans_col.update_one({'_id': oid}, {'$set': upd})
+    return jsonify({'status': 'updated'})
+
+@app.route('/api/admin/gym/plans/<pid>', methods=['DELETE'])
+@login_required
+def admin_delete_gym_plan(pid):
+    if gym_plans_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(pid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    gym_plans_col.delete_one({'_id': oid})
+    return jsonify({'status': 'deleted'})
+
+# ── ADMIN — MEMBER SUBSCRIPTIONS ─────────────────────────────────────────────
+
+@app.route('/api/admin/gym/subscriptions', methods=['GET'])
+@login_required
+def admin_get_gym_subs():
+    if gym_subs_col is None:
+        return jsonify([]), 200
+    docs = list(gym_subs_col.find({}).sort('start_date', -1))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+    return jsonify(docs)
+
+@app.route('/api/admin/gym/subscriptions/expiring', methods=['GET'])
+@login_required
+def admin_get_expiring_subs():
+    """Get memberships expiring in the next 7 days."""
+    if gym_subs_col is None:
+        return jsonify([]), 200
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    warn_date = (datetime.now(timezone.utc) + timedelta(days=7)).strftime('%Y-%m-%d')
+    docs = list(gym_subs_col.find({
+        'status': 'active',
+        'end_date': {'$gte': today, '$lte': warn_date}
+    }).sort('end_date', 1))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+        # Calculate days remaining
+        end_dt = datetime.strptime(d['end_date'], '%Y-%m-%d')
+        today_dt = datetime.strptime(today, '%Y-%m-%d')
+        d['days_remaining'] = (end_dt - today_dt).days
+    return jsonify(docs)
+
+@app.route('/api/admin/gym/subscriptions', methods=['POST'])
+@login_required
+def admin_add_gym_sub():
+    if gym_subs_col is None or gym_plans_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    b = request.json or {}
+    client_id   = s(b.get('client_id', ''), 100)
+    client_name = s(b.get('client_name', ''), 200)
+    plan_id     = s(b.get('plan_id', ''), 100)
+    start_date  = s(b.get('start_date', ''), 20) or datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    notes       = s(b.get('notes', ''), 500)
+    if not client_id or not plan_id:
+        return jsonify({'error': 'client_id and plan_id required'}), 400
+    plan = gym_plans_col.find_one({'_id': safe_oid(plan_id)})
+    if not plan:
+        return jsonify({'error': 'Plan not found'}), 404
+    start_dt   = datetime.strptime(start_date, '%Y-%m-%d')
+    end_dt     = start_dt + timedelta(days=plan['duration_days'])
+    doc = {
+        'client_id':    client_id,
+        'client_name':  client_name,
+        'plan_id':      plan_id,
+        'plan_name':    plan['name'],
+        'plan_price':   plan['price'],
+        'duration_days':plan['duration_days'],
+        'session_limit':plan.get('session_limit'),
+        'start_date':   start_date,
+        'end_date':     end_dt.strftime('%Y-%m-%d'),
+        'status':       'active',
+        'payment_status': s(b.get('payment_status', 'unpaid'), 50),
+        'payment_method': s(b.get('payment_method', ''), 100),
+        'notes':        notes,
+        'created':      datetime.now(timezone.utc),
+    }
+    res = gym_subs_col.insert_one(doc)
+    doc['_id'] = str(res.inserted_id)
+    _push_notify(client_id, '🏋️ Membership Activated',
+                 f'{plan["name"]} membership is now active until {end_dt.strftime("%d %b %Y")}',
+                 '/client/dashboard', 'membership')
+    return jsonify(doc), 201
+
+@app.route('/api/admin/gym/subscriptions/<sid>', methods=['PUT'])
+@login_required
+def admin_update_gym_sub(sid):
+    if gym_subs_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(sid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    b = request.json or {}
+    upd = {}
+    if 'status'          in b: upd['status']          = s(b['status'], 50)
+    if 'payment_status'  in b: upd['payment_status']  = s(b['payment_status'], 50)
+    if 'payment_method'  in b: upd['payment_method']  = s(b['payment_method'], 100)
+    if 'end_date'        in b: upd['end_date']         = s(b['end_date'], 20)
+    if 'notes'           in b: upd['notes']            = s(b['notes'], 500)
+    gym_subs_col.update_one({'_id': oid}, {'$set': upd})
+    return jsonify({'status': 'updated'})
+
+@app.route('/api/admin/gym/subscriptions/<sid>', methods=['DELETE'])
+@login_required
+def admin_delete_gym_sub(sid):
+    if gym_subs_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(sid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    gym_subs_col.delete_one({'_id': oid})
+    return jsonify({'status': 'deleted'})
+
+# ── CLIENT — MEMBERSHIP ───────────────────────────────────────────────────────
+
+@app.route('/api/client/gym/membership', methods=['GET'])
+@client_login_required
+def client_get_membership():
+    if gym_subs_col is None:
+        return jsonify(None), 200
+    cid = session.get('client_id')
+    # Return the most recent active (or most recent) subscription
+    sub = gym_subs_col.find_one(
+        {'client_id': cid, 'status': 'active'},
+        sort=[('start_date', -1)]
+    )
+    if not sub:
+        sub = gym_subs_col.find_one({'client_id': cid}, sort=[('start_date', -1)])
+    if not sub:
+        return jsonify(None), 200
+    sub['_id'] = str(sub['_id'])
+    return jsonify(sub)
+
+# ── ADMIN — WALK-IN LOG ───────────────────────────────────────────────────────
+
+@app.route('/api/admin/gym/walkins', methods=['GET'])
+@login_required
+def admin_get_walkins():
+    if gym_walkins_col is None:
+        return jsonify([]), 200
+    limit = int(request.args.get('limit', 100))
+    skip  = int(request.args.get('skip', 0))
+    date_filter = request.args.get('date', '')
+    query = {}
+    if date_filter:
+        query['date'] = date_filter
+    docs = list(gym_walkins_col.find(query).sort('checkin_time', -1).skip(skip).limit(limit))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+        d['checkin_time'] = to_ist(d.get('checkin_time'))
+    return jsonify(docs)
+
+@app.route('/api/admin/gym/walkins', methods=['POST'])
+@login_required
+def admin_log_walkin():
+    if gym_walkins_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    b = request.json or {}
+    entry_type  = s(b.get('entry_type', 'member'), 50)   # member / guest / day_pass
+    client_id   = s(b.get('client_id', ''), 100)
+    client_name = s(b.get('client_name', ''), 200)
+    guest_name  = s(b.get('guest_name', ''), 200)
+    guest_phone = s(b.get('guest_phone', ''), 50)
+    notes       = s(b.get('notes', ''), 300)
+    now = datetime.now(timezone.utc)
+    doc = {
+        'entry_type':   entry_type,
+        'client_id':    client_id,
+        'client_name':  client_name,
+        'guest_name':   guest_name,
+        'guest_phone':  guest_phone,
+        'checkin_time': now,
+        'date':         now.strftime('%Y-%m-%d'),
+        'notes':        notes,
+        'logged_by':    'admin',
+    }
+    res = gym_walkins_col.insert_one(doc)
+    doc['_id'] = str(res.inserted_id)
+    doc['checkin_time'] = to_ist(now)
+    return jsonify(doc), 201
+
+@app.route('/api/admin/gym/walkins/<wid>', methods=['DELETE'])
+@login_required
+def admin_delete_walkin(wid):
+    if gym_walkins_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(wid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    gym_walkins_col.delete_one({'_id': oid})
+    return jsonify({'status': 'deleted'})
+
+# ── CLIENT — SELF CHECK-IN (WALK-IN) ─────────────────────────────────────────
+
+@app.route('/api/client/gym/checkin', methods=['POST'])
+@client_login_required
+@limiter.limit('10 per hour')
+def client_gym_checkin():
+    if gym_walkins_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    cid  = session.get('client_id')
+    user = users_col.find_one({'_id': safe_oid(cid)}) if users_col else None
+    name = user.get('name', '') if user else ''
+    now  = datetime.now(timezone.utc)
+    today = now.strftime('%Y-%m-%d')
+    # Prevent duplicate check-in on the same day
+    existing = gym_walkins_col.find_one({'client_id': cid, 'date': today, 'logged_by': 'client'})
+    if existing:
+        return jsonify({'error': 'Already checked in today'}), 400
+    doc = {
+        'entry_type':   'member',
+        'client_id':    cid,
+        'client_name':  name,
+        'guest_name':   '',
+        'guest_phone':  '',
+        'checkin_time': now,
+        'date':         today,
+        'notes':        '',
+        'logged_by':    'client',
+    }
+    res = gym_walkins_col.insert_one(doc)
+    return jsonify({'status': 'checked_in', 'date': today, '_id': str(res.inserted_id)}), 201
+
+@app.route('/api/client/gym/checkin_history', methods=['GET'])
+@client_login_required
+def client_gym_checkin_history():
+    if gym_walkins_col is None:
+        return jsonify([]), 200
+    cid  = session.get('client_id')
+    docs = list(gym_walkins_col.find({'client_id': cid}).sort('checkin_time', -1).limit(60))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+        d['checkin_time'] = to_ist(d.get('checkin_time'))
+    return jsonify(docs)
+
+# ── ADMIN — GUEST / DAY-PASS INVOICES ────────────────────────────────────────
+
+@app.route('/api/admin/gym/guest_invoices', methods=['GET'])
+@login_required
+def admin_get_guest_invoices():
+    if gym_guest_inv_col is None:
+        return jsonify([]), 200
+    docs = list(gym_guest_inv_col.find({}).sort('created', -1))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+    return jsonify(docs)
+
+@app.route('/api/admin/gym/guest_invoices', methods=['POST'])
+@login_required
+def admin_create_guest_invoice():
+    if gym_guest_inv_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    b = request.json or {}
+    guest_name  = s(b.get('guest_name', ''), 200)
+    guest_phone = s(b.get('guest_phone', ''), 50)
+    amount      = b.get('amount', 0)
+    purpose     = s(b.get('purpose', 'Day Pass'), 200)
+    notes       = s(b.get('notes', ''), 500)
+    if not guest_name or not amount:
+        return jsonify({'error': 'guest_name and amount required'}), 400
+    doc = {
+        'guest_name':  guest_name,
+        'guest_phone': guest_phone,
+        'amount':      float(amount),
+        'purpose':     purpose,
+        'notes':       notes,
+        'status':      'unpaid',
+        'created':     datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+    }
+    res = gym_guest_inv_col.insert_one(doc)
+    doc['_id'] = str(res.inserted_id)
+    return jsonify(doc), 201
+
+@app.route('/api/admin/gym/guest_invoices/<iid>/mark_paid', methods=['POST'])
+@login_required
+def admin_mark_guest_invoice_paid(iid):
+    if gym_guest_inv_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(iid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    b = request.json or {}
+    gym_guest_inv_col.update_one({'_id': oid}, {'$set': {
+        'status':          'paid',
+        'paid_date':       datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+        'payment_method':  s(b.get('method', 'Cash'), 50),
+    }})
+    return jsonify({'status': 'updated'})
+
+@app.route('/api/admin/gym/guest_invoices/<iid>', methods=['DELETE'])
+@login_required
+def admin_delete_guest_invoice(iid):
+    if gym_guest_inv_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(iid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    gym_guest_inv_col.delete_one({'_id': oid})
+    return jsonify({'status': 'deleted'})
+
+# ═══════════════════════════════════════════════════════════════════════════════
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     is_production = os.environ.get('FLASK_ENV') == 'production'
