@@ -4738,8 +4738,18 @@ def client_gym_checkin():
     if gym_walkins_col is None:
         return jsonify({'error': 'DB unavailable'}), 500
     cid  = session.get('client_id')
-    user = users_col.find_one({'_id': safe_oid(cid)}) if users_col else None
-    name = user.get('name', '') if user else ''
+    if not cid:
+        return jsonify({'error': 'Client ID not found'}), 400
+    
+    user = None
+    name = ''
+    if users_col:
+        oid = safe_oid(cid)
+        if oid:
+            user = users_col.find_one({'_id': oid})
+            if user:
+                name = user.get('name', '')
+    
     now  = datetime.now(timezone.utc)
     today = now.strftime('%Y-%m-%d')
     # Prevent duplicate check-in on the same day
@@ -4757,8 +4767,12 @@ def client_gym_checkin():
         'notes':        '',
         'logged_by':    'client',
     }
-    res = gym_walkins_col.insert_one(doc)
-    return jsonify({'status': 'checked_in', 'date': today, '_id': str(res.inserted_id)}), 201
+    try:
+        res = gym_walkins_col.insert_one(doc)
+        return jsonify({'status': 'checked_in', 'date': today, '_id': str(res.inserted_id)}), 201
+    except Exception as e:
+        logger.error(f'Client check-in failed: {e}')
+        return jsonify({'error': 'Check-in failed'}), 500
 
 @app.route('/api/client/gym/checkin_history', methods=['GET'])
 @client_login_required
@@ -4797,6 +4811,11 @@ def admin_create_guest_invoice():
     notes       = s(b.get('notes', ''), 500)
     if not guest_name or not amount:
         return jsonify({'error': 'guest_name and amount required'}), 400
+    
+    now = datetime.now(timezone.utc)
+    today = now.strftime('%Y-%m-%d')
+    
+    # Create invoice
     doc = {
         'guest_name':  guest_name,
         'guest_phone': guest_phone,
@@ -4804,10 +4823,30 @@ def admin_create_guest_invoice():
         'purpose':     purpose,
         'notes':       notes,
         'status':      'unpaid',
-        'created':     datetime.now(timezone.utc).strftime('%Y-%m-%d'),
+        'created':     today,
     }
     res = gym_guest_inv_col.insert_one(doc)
     doc['_id'] = str(res.inserted_id)
+    
+    # Auto-log walk-in entry for this guest
+    if gym_walkins_col:
+        walkin_doc = {
+            'entry_type':   'day_pass' if 'day pass' in purpose.lower() else 'guest',
+            'client_id':    '',
+            'client_name':  '',
+            'guest_name':   guest_name,
+            'guest_phone':  guest_phone,
+            'checkin_time': now,
+            'date':         today,
+            'notes':        f'Auto-logged from invoice: {purpose}',
+            'logged_by':    'admin',
+        }
+        try:
+            gym_walkins_col.insert_one(walkin_doc)
+            logger.info(f'Auto-logged walk-in for guest invoice: {guest_name}')
+        except Exception as e:
+            logger.warning(f'Failed to auto-log walk-in for guest invoice: {e}')
+    
     return jsonify(doc), 201
 
 @app.route('/api/admin/gym/guest_invoices/<iid>/mark_paid', methods=['POST'])
