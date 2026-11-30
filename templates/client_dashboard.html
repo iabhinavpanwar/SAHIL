@@ -3261,14 +3261,6 @@
       <!-- Membership Card -->
       <div id="gymMembershipCard" style="margin-bottom:1.5rem"></div>
 
-      <!-- Self Check-In -->
-      <div class="form-section" style="margin-bottom:1.5rem">
-        <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:1rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border)">🏃 Today's Check-In</h4>
-        <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">Mark your gym visit for today. You can only check in once per day.</p>
-        <button class="btn btn-primary" id="selfCheckinBtn" onclick="doSelfCheckin()"><i class="fas fa-door-open"></i> Check In Now</button>
-        <p id="selfCheckinMsg" class="form-msg" style="margin-top:0.75rem"></p>
-      </div>
-
       <!-- Attendance History -->
       <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:0.75rem">📅 Recent Attendance</h4>
       <div id="gymCheckinHistory"><p class="empty-state">Loading...</p></div>
@@ -4860,22 +4852,6 @@ async function loadClientCheckinHistory() {
         </div>
         <span style="font-size:0.75rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em">${h.logged_by === 'client' ? 'Self' : 'Admin'}</span>
       </div>`).join('') + `</div>`;
-}
-
-async function doSelfCheckin() {
-  const btn = document.getElementById('selfCheckinBtn');
-  const msgEl = document.getElementById('selfCheckinMsg');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Checking in...'; }
-  const { ok, data } = await api('/api/client/gym/checkin', 'POST');
-  if (ok) {
-    if (msgEl) { msgEl.textContent = '✅ Checked in successfully!'; msgEl.className = 'form-msg success'; }
-    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-check"></i> Checked In Today'; }
-    loadClientCheckinHistory();
-  } else {
-    const errMsg = data?.error || 'Check-in failed';
-    if (msgEl) { msgEl.textContent = errMsg === 'Already checked in today' ? '⚠️ You already checked in today.' : '❌ ' + errMsg; msgEl.className = 'form-msg error'; }
-    if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-door-open"></i> Check In Now'; }
-  }
 }
 
 // Hook gym tab into the tab-switcher — handled by switchTab() above
