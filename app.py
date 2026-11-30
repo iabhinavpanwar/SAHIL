@@ -4591,13 +4591,59 @@ def admin_add_gym_sub():
     plan_id     = s(b.get('plan_id', ''), 100)
     start_date  = s(b.get('start_date', ''), 20) or datetime.now(timezone.utc).strftime('%Y-%m-%d')
     notes       = s(b.get('notes', ''), 500)
+    conflict_action = s(b.get('conflict_action', ''), 20)  # 'replace', 'extend', or empty
+    
     if not client_id or not plan_id:
         return jsonify({'error': 'client_id and plan_id required'}), 400
+    
+    # Check for existing active subscription
+    existing_active = gym_subs_col.find_one({'client_id': client_id, 'status': 'active'})
+    
+    if existing_active and not conflict_action:
+        # Return conflict error with existing subscription details
+        existing_active['_id'] = str(existing_active['_id'])
+        return jsonify({
+            'error': 'conflict',
+            'message': 'Client already has an active subscription',
+            'existing_subscription': existing_active
+        }), 409
+    
     plan = gym_plans_col.find_one({'_id': safe_oid(plan_id)})
     if not plan:
         return jsonify({'error': 'Plan not found'}), 404
+    
     start_dt   = datetime.strptime(start_date, '%Y-%m-%d')
     end_dt     = start_dt + timedelta(days=plan['duration_days'])
+    
+    # Handle conflict actions
+    if existing_active:
+        if conflict_action == 'replace':
+            # Cancel old subscription
+            gym_subs_col.update_one(
+                {'_id': existing_active['_id']},
+                {'$set': {'status': 'cancelled', 'cancelled_reason': 'Replaced with new subscription'}}
+            )
+            logger.info(f'Cancelled subscription {existing_active["_id"]} for client {client_id} (replaced)')
+        
+        elif conflict_action == 'extend':
+            # Extend existing subscription instead of creating new one
+            new_end_dt = datetime.strptime(existing_active['end_date'], '%Y-%m-%d') + timedelta(days=plan['duration_days'])
+            gym_subs_col.update_one(
+                {'_id': existing_active['_id']},
+                {'$set': {
+                    'end_date': new_end_dt.strftime('%Y-%m-%d'),
+                    'notes': existing_active.get('notes', '') + f'\n[Extended by {plan["duration_days"]} days on {start_date}]'
+                }}
+            )
+            existing_active['_id'] = str(existing_active['_id'])
+            existing_active['end_date'] = new_end_dt.strftime('%Y-%m-%d')
+            _push_notify(client_id, '🏋️ Membership Extended',
+                         f'Your membership has been extended until {new_end_dt.strftime("%d %b %Y")}',
+                         '/client/dashboard', 'membership')
+            logger.info(f'Extended subscription {existing_active["_id"]} for client {client_id}')
+            return jsonify(existing_active), 200
+    
+    # Create new subscription
     doc = {
         'client_id':    client_id,
         'client_name':  client_name,
@@ -4619,6 +4665,7 @@ def admin_add_gym_sub():
     _push_notify(client_id, '🏋️ Membership Activated',
                  f'{plan["name"]} membership is now active until {end_dt.strftime("%d %b %Y")}',
                  '/client/dashboard', 'membership')
+    logger.info(f'Created new subscription {doc["_id"]} for client {client_id}')
     return jsonify(doc), 201
 
 @app.route('/api/admin/gym/subscriptions/<sid>', methods=['PUT'])
