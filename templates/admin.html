@@ -5855,15 +5855,20 @@
         ]);
         const data = visitsRes.data;
         const rev = revenueRes.data || {};
-        document.getElementById("statTotal").textContent = data.total ?? "—";
-        document.getElementById("statToday").textContent = data.today ?? "—";
-        document.getElementById("statWeek").textContent = data.week ?? "—";
-        document.getElementById("statUnique").textContent =
-          data.unique_ips ?? "—";
-        document.getElementById("statClients").textContent =
-          data.clients ?? "—";
-        document.getElementById("statPendingCheckins").textContent =
-          data.checkins_pending ?? "—";
+        
+        // Null-safe element updates
+        const setText = (id, value) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = value ?? "—";
+        };
+        
+        setText("statTotal", data.total);
+        setText("statToday", data.today);
+        setText("statWeek", data.week);
+        setText("statUnique", data.unique_ips);
+        setText("statClients", data.clients);
+        setText("statPendingCheckins", data.checkins_pending);
+        
         const revEl = document.getElementById("dashRevenue");
         if (revEl)
           revEl.innerHTML = `
@@ -6820,6 +6825,7 @@
 
       async function loadLeads() {
         const { data } = await api("/api/admin/leads");
+        if (!data) return;
         const unread = data.filter(
           (l) => !l.read && l.type === "contact",
         ).length;
@@ -6828,9 +6834,10 @@
 
         const contacts = data.filter((l) => l.type === "contact");
         const pipeline = document.getElementById("leadsPipeline");
-        pipeline.innerHTML = PIPELINE_STAGES.map((stage) => {
-          const cards = contacts.filter((l) => (l.stage || "new") === stage);
-          return `<div class="pipeline-col">
+        if (pipeline) {
+          pipeline.innerHTML = PIPELINE_STAGES.map((stage) => {
+            const cards = contacts.filter((l) => (l.stage || "new") === stage);
+            return `<div class="pipeline-col">
       <div class="pipeline-col-h">${PIPELINE_LABELS[stage]} <span class="count">${cards.length}</span></div>
       <div class="pipeline-col-b">${cards
         .map(
@@ -6853,9 +6860,11 @@
         .join("")}
       </div>
     </div>`;
-        }).join("");
+          }).join("");
+        }
 
         const list = document.getElementById("leadsList");
+        if (!list) return;
         list.innerHTML = data.length
           ? data
               .map(
@@ -6909,10 +6918,12 @@
       // ── CHECK-INS ─────────────────────────────────────────────────────────────────
       async function loadCheckins() {
         const { data } = await api("/api/admin/checkins");
+        if (!data) return;
         const unreviewed = data.filter((c) => !c.reviewed).length;
         const badge = document.getElementById("checkinsCount");
         if (badge) badge.textContent = unreviewed || "";
         const list = document.getElementById("checkinsList");
+        if (!list) return;
         list.innerHTML = data.length
           ? data
               .map(
@@ -8812,6 +8823,14 @@
           return;
         }
         
+        // Validate client exists
+        const userName = await fetchClientName(clientId);
+        if (userName === clientId) {
+          // Client not found in database
+          if (statusEl) statusEl.textContent = '❌ Invalid QR code - Client not found in database';
+          return;
+        }
+        
         // Check membership status first
         const { ok: subOk, data: subData } = await api('/api/admin/gym/subscriptions');
         const activeSub = subOk && subData ? subData.find(sub => 
@@ -8820,9 +8839,8 @@
         
         // If no active membership, prompt admin
         if (!activeSub) {
-          const userName = await fetchClientName(clientId);
           const proceed = confirm(
-            `⚠️ ${userName || clientId} has NO ACTIVE MEMBERSHIP!\n\n` +
+            `⚠️ ${userName} has NO ACTIVE MEMBERSHIP!\n\n` +
             `Click OK to check-in for FREE\n` +
             `Click Cancel to create Guest Invoice (₹200)`
           );
@@ -8836,7 +8854,7 @@
               guestTab.click();
               setTimeout(() => {
                 const nameInput = document.getElementById('guestInvoiceName');
-                if (nameInput) nameInput.value = userName || '';
+                if (nameInput) nameInput.value = userName;
                 // Admin can fill amount and submit
               }, 300);
             }
