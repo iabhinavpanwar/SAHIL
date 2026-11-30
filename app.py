@@ -4540,12 +4540,23 @@ def admin_update_gym_plan(pid):
 @app.route('/api/admin/gym/plans/<pid>', methods=['DELETE'])
 @login_required
 def admin_delete_gym_plan(pid):
-    if gym_plans_col is None:
+    if gym_plans_col is None or gym_subs_col is None:
         return jsonify({'error': 'DB unavailable'}), 500
     oid = safe_oid(pid)
     if not oid:
         return jsonify({'error': 'Invalid id'}), 400
+    
+    # Check if plan is assigned to any subscriptions
+    plan_id_str = str(oid)
+    assigned_count = gym_subs_col.count_documents({'plan_id': plan_id_str})
+    if assigned_count > 0:
+        return jsonify({
+            'error': 'Cannot delete plan',
+            'message': f'This plan is assigned to {assigned_count} subscription(s). Remove or update those subscriptions first.'
+        }), 400
+    
     gym_plans_col.delete_one({'_id': oid})
+    logger.info(f'Deleted gym plan {pid}')
     return jsonify({'status': 'deleted'})
 
 # ── ADMIN — MEMBER SUBSCRIPTIONS ─────────────────────────────────────────────
@@ -4681,9 +4692,16 @@ def admin_update_gym_sub(sid):
     if 'status'          in b: upd['status']          = s(b['status'], 50)
     if 'payment_status'  in b: upd['payment_status']  = s(b['payment_status'], 50)
     if 'payment_method'  in b: upd['payment_method']  = s(b['payment_method'], 100)
-    if 'end_date'        in b: upd['end_date']         = s(b['end_date'], 20)
+    if 'end_date'        in b: 
+        upd['end_date'] = s(b['end_date'], 20)
+        # Reset expiry notification flags when end_date is extended
+        upd['expiry_notif_7d'] = False
+        upd['expiry_notif_3d'] = False
+        upd['expiry_notif_1d'] = False
+        upd['expired_notif_sent'] = False
     if 'notes'           in b: upd['notes']            = s(b['notes'], 500)
     gym_subs_col.update_one({'_id': oid}, {'$set': upd})
+    logger.info(f'Updated subscription {sid}')
     return jsonify({'status': 'updated'})
 
 @app.route('/api/admin/gym/subscriptions/<sid>', methods=['DELETE'])

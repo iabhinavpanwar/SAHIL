@@ -29,7 +29,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=Bebas+Neue&display=swap"
       rel="stylesheet"
     />
-    <style src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <style>
       /* ══════════════════════════════════════════════════════════════════════════
    ADMIN PANEL — FULLY RESPONSIVE STYLESHEET
@@ -2481,7 +2481,7 @@
           break-inside: avoid;
         }
       }
-    </style>
+    </script>
   </head>
   <body class="admin-body">
     <div class="admin-layout">
@@ -3731,6 +3731,15 @@
                 <p style="color:var(--text2);margin-bottom:1rem">Ask the client to show their QR code from the <strong>My Membership</strong> tab, then scan it below:</p>
                 <div id="qrScannerVideo" style="max-width:400px;margin:0 auto;border-radius:var(--radius);overflow:hidden;background:#000"></div>
                 <p id="qrScanStatus" style="margin-top:1rem;font-size:0.9rem;color:var(--text3)">Initializing camera...</p>
+                
+                <!-- Manual Entry Fallback -->
+                <div style="margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--border)">
+                  <p style="font-size:0.85rem;color:var(--text3);margin-bottom:0.75rem">📱 Camera not working? Enter Client ID manually:</p>
+                  <div style="display:flex;gap:0.5rem;justify-content:center;align-items:center;flex-wrap:wrap">
+                    <input type="text" id="manualClientId" placeholder="Client ID (from their account)" style="flex:1;min-width:200px;max-width:300px;padding:0.65rem;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font-size:0.9rem" />
+                    <button class="btn btn-primary btn-sm" onclick="manualCheckIn()" style="white-space:nowrap">Check In</button>
+                  </div>
+                </div>
               </div>
               
               <!-- Recent Scans -->
@@ -8687,6 +8696,18 @@ Choose an option (1, 2, or 3):`;
         }
         return clientId;
       }
+      
+      // Manual check-in fallback (if camera doesn't work)
+      async function manualCheckIn() {
+        const input = document.getElementById('manualClientId');
+        const clientId = input.value.trim();
+        if (!clientId) {
+          alert('Please enter a Client ID');
+          return;
+        }
+        await processQRScan(clientId);
+        input.value = ''; // Clear input after processing
+      }
 
       async function loadQRScanner() {
         const videoEl = document.getElementById('qrScannerVideo');
@@ -8747,11 +8768,37 @@ Choose an option (1, 2, or 3):`;
           return;
         }
         
-        // Check membership status first
+        // Check membership status with REAL-TIME expiry validation
         const { ok: subOk, data: subData } = await api('/api/admin/gym/subscriptions');
+        const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+        
+        // Find active subscription that hasn't expired yet
         const activeSub = subOk && subData ? subData.find(sub => 
-          sub.client_id === clientId && sub.status === 'active'
+          sub.client_id === clientId && 
+          sub.status === 'active' &&
+          sub.end_date >= today  // Real-time expiry check
         ) : null;
+        
+        // Check session limit if subscription has one
+        if (activeSub && activeSub.session_limit) {
+          // Count check-ins for this subscription period
+          const { data: walkins } = await api('/api/admin/gym/walkins');
+          const sessionsUsed = walkins ? walkins.filter(w => 
+            w.client_id === clientId &&
+            w.date >= activeSub.start_date &&
+            w.date <= activeSub.end_date
+          ).length : 0;
+          
+          if (sessionsUsed >= activeSub.session_limit) {
+            if (statusEl) statusEl.textContent = `❌ Session limit reached (${sessionsUsed}/${activeSub.session_limit})`;
+            alert(`⚠️ ${userName} has used all ${activeSub.session_limit} sessions!\n\nSessions used: ${sessionsUsed}/${activeSub.session_limit}\n\nPlease upgrade membership or purchase guest pass.`);
+            return;
+          }
+          
+          // Show remaining sessions
+          const remaining = activeSub.session_limit - sessionsUsed;
+          if (statusEl) statusEl.textContent = `📊 Sessions remaining: ${remaining}/${activeSub.session_limit}`;
+        }
         
         // If no active membership, prompt admin
         if (!activeSub) {
