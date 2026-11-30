@@ -8760,11 +8760,20 @@ Choose an option (1, 2, or 3):`;
           return;
         }
         
+        // Stop scanner to prevent multiple scans
+        if (_qrScanner) {
+          try { 
+            await _qrScanner.stop(); 
+            _qrScanner = null;
+          } catch(e) {}
+        }
+        
         // Validate client exists
         const userName = await fetchClientName(clientId);
         if (userName === clientId) {
           // Client not found in database
           if (statusEl) statusEl.textContent = '❌ Invalid QR code - Client not found in database';
+          setTimeout(() => loadQRScanner(), 2000); // Restart scanner after 2 seconds
           return;
         }
         
@@ -8790,6 +8799,7 @@ Choose an option (1, 2, or 3):`;
           if (sessionsUsed >= activeSub.session_limit) {
             if (statusEl) statusEl.textContent = `❌ Session limit reached (${sessionsUsed}/${activeSub.session_limit})`;
             alert(`⚠️ ${userName} has used all ${activeSub.session_limit} sessions!\n\nSessions used: ${sessionsUsed}/${activeSub.session_limit}\n\nPlease upgrade membership or purchase guest pass.`);
+            setTimeout(() => loadQRScanner(), 2000); // Restart scanner
             return;
           }
           
@@ -8816,7 +8826,6 @@ Choose an option (1, 2, or 3):`;
               setTimeout(() => {
                 const nameInput = document.getElementById('guestInvoiceName');
                 if (nameInput) nameInput.value = userName;
-                // Admin can fill amount and submit
               }, 300);
             }
             return;
@@ -8834,11 +8843,11 @@ Choose an option (1, 2, or 3):`;
         });
         
         if (ok) {
+          // Success! Show checkmark animation
           if (statusEl) {
-            statusEl.textContent = activeSub 
-              ? `✅ Check-in successful: ${data.client_name || clientId}`
-              : `✅ Check-in (NO MEMBERSHIP): ${data.client_name || clientId}`;
+            statusEl.innerHTML = `<div style="font-size:4rem;color:#44cc88;animation:scaleIn 0.3s ease">✓</div><p style="color:#44cc88;font-weight:600;margin-top:0.5rem">${activeSub ? '✅ Check-in successful!' : '✅ Check-in (NO MEMBERSHIP)'}</p><p style="color:var(--text2);font-size:0.9rem">${data.client_name || userName}</p>`;
           }
+          
           _recentScans.unshift({ 
             clientId, 
             name: data.client_name, 
@@ -8846,12 +8855,18 @@ Choose an option (1, 2, or 3):`;
             hasActiveSub: !!activeSub 
           });
           if (_recentScans.length > 10) _recentScans.pop();
-          loadRecentScans();
           
-          // Audio feedback (optional)
+          // Audio feedback
           try { new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSOAze/aizsIHG3A7+OZRQ0PVKjl8Kt1LgM5j9Tx0YhCCxlsu+3ekkQMD1Go5/W3Ah4EO5LY8MJ3KwUmgcvv3Y0+CAxtv+/omUYODVOo5PCpdikEOI/U8tGIQgsZa7rr35lFDA5SqOXzrmwjBDqQ1/HFeCsEJoHL792NQAcMa7/r45lGDg1TqOTwqnYpBDiO1PLRiUMLGWq66txeVRgLTqXh8bllHwU7k9n1lDMgDmTC8cmGOAgZacLz36VPFApMoePztWEcBjeP1O3GeywEJHfJ8N2RQQoUXrTp66hVFApGnt/zv2wiBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZB4GOIzU8c6NRAgKWq7i766gUhYNUKXe8bhjIgU8lN7xmjYgDWC+6+OlSRMNT6Pkr1kWDDuS1PDGeC4FI3nJ8N2RQQoVXrTp7KlXFApGn+Dyvmwh') } catch(e) {}
+          
+          // Wait 1.5 seconds then switch to Walk-In Log tab
+          setTimeout(() => {
+            switchTab('gym_walkins');
+          }, 1500);
+          
         } else {
           if (statusEl) statusEl.textContent = `❌ Check-in failed: ${data?.error || 'Unknown error'}`;
+          setTimeout(() => loadQRScanner(), 2000); // Restart scanner after error
         }
       }
 
