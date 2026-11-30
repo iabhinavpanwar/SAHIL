@@ -3,6 +3,7 @@
 
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style>
 /* ══════════════════════════════════════════════════════════════════════════
    CLIENT PORTAL — FULLY RESPONSIVE STYLESHEET
@@ -3261,6 +3262,14 @@
       <!-- Membership Card -->
       <div id="gymMembershipCard" style="margin-bottom:1.5rem"></div>
 
+      <!-- QR Code for Check-In -->
+      <div class="form-section" style="margin-bottom:1.5rem;text-align:center">
+        <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:1rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border)">📱 Check-In QR Code</h4>
+        <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">Show this QR code at the gym entrance for quick check-in</p>
+        <div id="qrCodeContainer" style="display:inline-block;padding:1rem;background:#fff;border-radius:var(--radius);border:2px solid var(--border)"></div>
+        <p style="font-size:0.75rem;color:var(--text3);margin-top:0.75rem">Your ID: <strong id="clientIdDisplay">—</strong></p>
+      </div>
+
       <!-- Attendance History -->
       <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:0.75rem">📅 Recent Attendance</h4>
       <div id="gymCheckinHistory"><p class="empty-state">Loading...</p></div>
@@ -4778,7 +4787,26 @@ async function markAllNotifsRead() {
 // ═══════════════════════════════════════════════════════════════════════
 
 async function loadGymTab() {
-  await Promise.all([loadMembershipCard(), loadClientCheckinHistory()]);
+  await Promise.all([loadMembershipCard(), loadClientCheckinHistory(), generateQRCode()]);
+}
+
+function generateQRCode() {
+  const container = document.getElementById('qrCodeContainer');
+  const displayEl = document.getElementById('clientIdDisplay');
+  if (!container) return;
+  
+  const clientId = '{{ user._id }}'; // Get from template context
+  if (displayEl) displayEl.textContent = clientId;
+  
+  container.innerHTML = ''; // Clear previous QR
+  new QRCode(container, {
+    text: clientId,
+    width: 200,
+    height: 200,
+    colorDark: '#000000',
+    colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.H
+  });
 }
 
 async function loadMembershipCard() {

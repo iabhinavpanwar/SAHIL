@@ -4701,6 +4701,15 @@ def admin_log_walkin():
     guest_name  = s(b.get('guest_name', ''), 200)
     guest_phone = s(b.get('guest_phone', ''), 50)
     notes       = s(b.get('notes', ''), 300)
+    
+    # Auto-fetch client name from database if not provided (for QR scan)
+    if entry_type == 'member' and client_id and not client_name and users_col:
+        oid = safe_oid(client_id)
+        if oid:
+            user = users_col.find_one({'_id': oid}, {'name': 1})
+            if user:
+                client_name = user.get('name', '')
+    
     now = datetime.now(timezone.utc)
     doc = {
         'entry_type':   entry_type,

@@ -29,6 +29,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=Bebas+Neue&display=swap"
       rel="stylesheet"
     />
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <style>
       /* ══════════════════════════════════════════════════════════════════════════
    ADMIN PANEL — FULLY RESPONSIVE STYLESHEET
@@ -2480,7 +2481,7 @@
           break-inside: avoid;
         }
       }
-    </style>
+    </script>
   </head>
   <body class="admin-body">
     <div class="admin-layout">
@@ -2580,6 +2581,9 @@
           </button>
           <button class="sidebar-btn" data-tab="gym_walkins">
             <i class="fas fa-door-open"></i> Walk-In Log
+          </button>
+          <button class="sidebar-btn" data-tab="gym_qr_scanner">
+            <i class="fas fa-qrcode"></i> QR Scanner
           </button>
           <button class="sidebar-btn" data-tab="gym_guests">
             <i class="fas fa-file-invoice-dollar"></i> Guest Invoices
@@ -3715,6 +3719,26 @@
               <button class="btn btn-sm btn-outline" onclick="document.getElementById('walkinDateFilter').value='';loadWalkins()">Clear</button>
             </div>
             <div class="items-list" id="walkinsList"></div>
+          </div>
+
+          <!-- ── GYM: QR SCANNER ─────────────────────────────────────────────── -->
+          <div class="tab-panel" id="tab-gym_qr_scanner">
+            <div class="panel-header">
+              <h3>🔍 QR Code Scanner — Quick Check-In</h3>
+            </div>
+            <div style="max-width:600px;margin:0 auto">
+              <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:1.5rem;margin-bottom:1.5rem;text-align:center">
+                <p style="color:var(--text2);margin-bottom:1rem">Ask the client to show their QR code from the <strong>My Membership</strong> tab, then scan it below:</p>
+                <div id="qrScannerVideo" style="max-width:400px;margin:0 auto;border-radius:var(--radius);overflow:hidden;background:#000"></div>
+                <p id="qrScanStatus" style="margin-top:1rem;font-size:0.9rem;color:var(--text3)">Initializing camera...</p>
+              </div>
+              
+              <!-- Recent Scans -->
+              <div>
+                <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:0.75rem">✅ Recent Check-Ins (Last 10)</h4>
+                <div id="recentScans"></div>
+              </div>
+            </div>
           </div>
 
           <!-- ── GYM: GUEST INVOICES ─────────────────────────────────────────── -->
@@ -5607,6 +5631,7 @@
           gym_plans:   loadGymPlans,
           gym_subs:    loadGymSubs,
           gym_walkins: loadWalkins,
+          gym_qr_scanner: loadQRScanner,
           gym_guests:  loadGuestInvoices,
         };
         loaders[name]?.();
@@ -8715,6 +8740,164 @@
       async function deleteGuestInvoice(id, btnEl) {
         if (!confirm('Delete this invoice?')) return;
         await act(btnEl, async () => { await api(`/api/admin/gym/guest_invoices/${id}`, 'DELETE'); await loadGuestInvoices(); });
+      }
+
+      // ── QR SCANNER ───────────────────────────────────────────────────────────
+
+      let _qrScanner = null;
+      let _recentScans = [];
+      
+      // Helper: Fetch client name from backend
+      async function fetchClientName(clientId) {
+        try {
+          const { ok, data } = await api('/api/admin/clients');
+          if (ok && data) {
+            const client = data.find(c => c.client_id === clientId);
+            return client ? client.name : clientId;
+          }
+        } catch(e) {
+          console.error('Failed to fetch client name:', e);
+        }
+        return clientId;
+      }
+
+      async function loadQRScanner() {
+        const videoEl = document.getElementById('qrScannerVideo');
+        const statusEl = document.getElementById('qrScanStatus');
+        const recentsEl = document.getElementById('recentScans');
+        
+        if (!videoEl) return;
+        
+        // Clear previous scanner
+        if (_qrScanner) {
+          try { await _qrScanner.stop(); } catch(e) {}
+          _qrScanner = null;
+        }
+        
+        videoEl.innerHTML = '';
+        
+        _qrScanner = new Html5Qrcode("qrScannerVideo");
+        
+        const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+        
+        try {
+          await _qrScanner.start(
+            { facingMode: "environment" },
+            config,
+            async (decodedText, decodedResult) => {
+              // Client ID scanned
+              if (statusEl) statusEl.textContent = `Scanned: ${decodedText}`;
+              await processQRScan(decodedText);
+            },
+            (errorMessage) => {
+              // Scanning errors (too frequent, ignore most)
+            }
+          );
+          if (statusEl) statusEl.textContent = '📷 Camera active — Ready to scan';
+        } catch (err) {
+          if (statusEl) statusEl.textContent = '❌ Camera access denied or not available';
+          console.error('QR scanner error:', err);
+        }
+        
+        loadRecentScans();
+      }
+
+      async function processQRScan(clientId) {
+        const statusEl = document.getElementById('qrScanStatus');
+        
+        // Check if already scanned in last 5 seconds (prevent double-scan)
+        const now = Date.now();
+        if (_recentScans.length && _recentScans[0].clientId === clientId && (now - _recentScans[0].timestamp) < 5000) {
+          if (statusEl) statusEl.textContent = '⚠️ Already checked in (wait 5 sec to rescan)';
+          return;
+        }
+        
+        // Check membership status first
+        const { ok: subOk, data: subData } = await api('/api/admin/gym/subscriptions');
+        const activeSub = subOk && subData ? subData.find(sub => 
+          sub.client_id === clientId && sub.status === 'active'
+        ) : null;
+        
+        // If no active membership, prompt admin
+        if (!activeSub) {
+          const userName = await fetchClientName(clientId);
+          const proceed = confirm(
+            `⚠️ ${userName || clientId} has NO ACTIVE MEMBERSHIP!\n\n` +
+            `Click OK to check-in for FREE\n` +
+            `Click Cancel to create Guest Invoice (₹200)`
+          );
+          
+          if (!proceed) {
+            // Admin chose to create guest invoice
+            if (statusEl) statusEl.textContent = '📝 Opening guest invoice form...';
+            // Switch to Guest Invoices tab and pre-fill
+            const guestTab = document.querySelector('[data-tab="gym-guest-invoices"]');
+            if (guestTab) {
+              guestTab.click();
+              setTimeout(() => {
+                const nameInput = document.getElementById('guestInvoiceName');
+                if (nameInput) nameInput.value = userName || '';
+                // Admin can fill amount and submit
+              }, 300);
+            }
+            return;
+          }
+          // Admin clicked OK - proceed with free check-in
+          if (statusEl) statusEl.textContent = '⚠️ Checking in without active membership...';
+        }
+        
+        // Log walk-in via API
+        const { ok, data } = await api('/api/admin/gym/walkins', 'POST', {
+          entry_type: 'member',
+          client_id: clientId,
+          client_name: '', // Backend will fetch from users_col
+          notes: activeSub ? 'QR scan check-in' : 'QR scan check-in (no active membership)'
+        });
+        
+        if (ok) {
+          if (statusEl) {
+            statusEl.textContent = activeSub 
+              ? `✅ Check-in successful: ${data.client_name || clientId}`
+              : `✅ Check-in (NO MEMBERSHIP): ${data.client_name || clientId}`;
+          }
+          _recentScans.unshift({ 
+            clientId, 
+            name: data.client_name, 
+            timestamp: now,
+            hasActiveSub: !!activeSub 
+          });
+          if (_recentScans.length > 10) _recentScans.pop();
+          loadRecentScans();
+          
+          // Audio feedback (optional)
+          try { new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSOAze/aizsIHG3A7+OZRQ0PVKjl8Kt1LgM5j9Tx0YhCCxlsu+3ekkQMD1Go5/W3Ah4EO5LY8MJ3KwUmgcvv3Y0+CAxtv+/omUYODVOo5PCpdikEOI/U8tGIQgsZa7rr35lFDA5SqOXzrmwjBDqQ1/HFeCsEJoHL792NQAcMa7/r45lGDg1TqOTwqnYpBDiO1PLRiUMLGWq66txeVRgLTqXh8bllHwU7k9n1lDMgDmTC8cmGOAgZacLz36VPFApMoePztWEcBjeP1O3GeywEJHfJ8N2RQQoUXrTp66hVFApGnt/zv2wiBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZCAFPJPZ9ZYyIA1iwvDJhjgIGWm/8+CgTxQJT6Hjr1kXCTuR1O3BeywEJHfJ79uPQAoVXrTp66pVFQpGnt/zv2siBD2V3faVNRgLWKzn77FpIgM7kdXwxnksBSZ+zPLaizsIHG3A7eSaRg0PVKjl8KlzKgM5jtTx0YlDCxlruurcXVYZC06k4PG6ZB4GOIzU8c6NRAgKWq7i766gUhYNUKXe8bhjIgU8lN7xmjYgDWC+6+OlSRMNT6Pkr1kWDDuS1PDGeC4FI3nJ8N2RQQoVXrTp7KlXFApGn+Dyvmwh') } catch(e) {}
+        } else {
+          if (statusEl) statusEl.textContent = `❌ Check-in failed: ${data?.error || 'Unknown error'}`;
+        }
+      }
+
+      function loadRecentScans() {
+        const wrap = document.getElementById('recentScans');
+        if (!wrap) return;
+        if (!_recentScans.length) {
+          wrap.innerHTML = '<p class="empty-state">No recent scans yet.</p>';
+          return;
+        }
+        wrap.innerHTML = _recentScans.map(s => {
+          const time = new Date(s.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          const expiredBadge = s.hasActiveSub === false 
+            ? '<span style="display:inline-block;margin-left:0.5rem;padding:0.15rem 0.4rem;background:#dc3545;color:white;font-size:0.7rem;border-radius:3px;font-weight:600">EXPIRED</span>' 
+            : '';
+          const borderStyle = s.hasActiveSub === false ? 'border:2px solid #dc3545' : 'border:1px solid var(--border)';
+          
+          return `<div style="display:flex;justify-content:space-between;align-items:center;padding:0.75rem;background:var(--card);${borderStyle};border-radius:var(--radius-sm);margin-bottom:0.5rem">
+            <div>
+              <strong style="font-size:0.95rem">${esc(s.name || s.clientId)}</strong>
+              ${expiredBadge}
+            </div>
+            <span style="font-size:0.8rem;color:var(--text3)">${time}</span>
+          </div>`;
+        }).join('');
       }
     </script>
   </body>
