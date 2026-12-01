@@ -3203,6 +3203,25 @@
             <div class="items-list" id="leadsList"></div>
           </div>
 
+          <!-- Notification Settings Section -->
+          <div style="margin-top:2rem;padding:1.5rem;background:var(--card);border:1px solid var(--border);border-radius:var(--radius)">
+            <h4 style="font-size:0.95rem;margin-bottom:1rem;color:var(--text);display:flex;align-items:center;gap:0.5rem">
+              <i class="fas fa-bell"></i> Push Notifications (Admin)
+            </h4>
+            <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">
+              Enable push notifications to receive alerts when clients send messages, book sessions, or report bugs.
+            </p>
+            <div id="adminNotificationStatus" style="font-size:0.85rem;padding:0.75rem;background:var(--bg3);border-radius:var(--radius-sm);margin-bottom:0.75rem;border:1px solid var(--border)"></div>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+              <button class="btn btn-primary btn-sm" id="adminEnableNotifBtn" onclick="adminEnableNotifications()">
+                <i class="fas fa-bell"></i> Enable Notifications
+              </button>
+              <button class="btn btn-outline btn-sm" id="adminDisableNotifBtn" onclick="adminDisableNotifications()" style="display:none">
+                <i class="fas fa-bell-slash"></i> Disable Notifications
+              </button>
+            </div>
+          </div>
+
           <!-- CHECK-INS -->
           <div class="tab-panel" id="tab-checkins">
             <div class="panel-header"><h3>Client Check-Ins</h3></div>
@@ -9175,6 +9194,150 @@ Choose an option (1, 2, or 3):`;
           </div>`;
         }).join('');
       }
+
+      // ═══════════════════════════════════════════════════════════════════════════════
+      // ADMIN PUSH NOTIFICATIONS
+      // ═══════════════════════════════════════════════════════════════════════════════
+
+      let _adminPushSubscription = null;
+      const VAPID_PUBLIC_KEY = 'BHm9KIJ7QW3bVxM1kRdyKsplUKqL8v6F8QHC5oA3hJnUK_y8IH6zH13kRwLMW-rEqhO8c_pR9V5-_HqZvLJGZJo';
+
+      async function checkAdminNotificationStatus() {
+        const statusEl = document.getElementById('adminNotificationStatus');
+        const enableBtn = document.getElementById('adminEnableNotifBtn');
+        const disableBtn = document.getElementById('adminDisableNotifBtn');
+        
+        if (!statusEl) return; // Not on config page
+        
+        if (!('Notification' in window)) {
+          statusEl.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ❌ Push notifications not supported by your browser';
+          statusEl.style.color = '#ff4444';
+          enableBtn.style.display = 'none';
+          return;
+        }
+        
+        if (!('serviceWorker' in navigator)) {
+          statusEl.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ❌ Service Worker not supported';
+          statusEl.style.color = '#ff4444';
+          enableBtn.style.display = 'none';
+          return;
+        }
+        
+        const permission = Notification.permission;
+        
+        if (permission === 'denied') {
+          statusEl.innerHTML = '<i class="fas fa-ban"></i> ❌ Notifications blocked. Please enable in browser settings.';
+          statusEl.style.color = '#ff4444';
+          enableBtn.style.display = 'none';
+          disableBtn.style.display = 'none';
+        } else if (permission === 'granted') {
+          // Check if actually subscribed
+          try {
+            const registration = await navigator.serviceWorker.ready;
+            const sub = await registration.pushManager.getSubscription();
+            if (sub) {
+              statusEl.innerHTML = '<i class="fas fa-check-circle"></i> ✅ Admin notifications enabled';
+              statusEl.style.color = '#44cc88';
+              enableBtn.style.display = 'none';
+              disableBtn.style.display = 'inline-block';
+              _adminPushSubscription = sub;
+            } else {
+              statusEl.innerHTML = '<i class="fas fa-info-circle"></i> ⏳ Permission granted but not subscribed';
+              statusEl.style.color = '#ffaa44';
+              enableBtn.style.display = 'inline-block';
+              disableBtn.style.display = 'none';
+            }
+          } catch (e) {
+            statusEl.innerHTML = '<i class="fas fa-exclamation-circle"></i> ⚠️ Error checking subscription status';
+            statusEl.style.color = '#ffaa44';
+          }
+        } else {
+          statusEl.innerHTML = '<i class="fas fa-info-circle"></i> 🔕 Notifications disabled. Click button to enable.';
+          statusEl.style.color = 'var(--text2)';
+          enableBtn.style.display = 'inline-block';
+          disableBtn.style.display = 'none';
+        }
+      }
+
+      async function adminEnableNotifications() {
+        try {
+          const permission = await Notification.requestPermission();
+          
+          if (permission !== 'granted') {
+            alert('⚠️ Notification permission denied.\n\nTo enable notifications, please allow them in your browser settings.');
+            checkAdminNotificationStatus();
+            return;
+          }
+          
+          // Register service worker if not already registered
+          const registration = await navigator.serviceWorker.register('/static/sw.js');
+          await navigator.serviceWorker.ready;
+          
+          // Subscribe to push
+          const sub = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+          });
+          
+          // Send subscription to server
+          const { ok } = await api('/api/admin/push/subscribe', 'POST', sub.toJSON());
+          
+          if (ok) {
+            _adminPushSubscription = sub;
+            alert('✅ Admin push notifications enabled!\n\nYou will now receive alerts for new messages, session bookings, and bug reports.');
+            checkAdminNotificationStatus();
+          } else {
+            throw new Error('Failed to save subscription to server');
+          }
+        } catch (err) {
+          console.error('Enable admin notifications error:', err);
+          alert('❌ Failed to enable notifications.\n\n' + err.message);
+        }
+      }
+
+      async function adminDisableNotifications() {
+        if (!confirm('Disable admin push notifications?\n\nYou will no longer receive alerts for messages, bookings, or bug reports.')) {
+          return;
+        }
+        
+        try {
+          if (_adminPushSubscription) {
+            await _adminPushSubscription.unsubscribe();
+            
+            // Notify server (admin unsubscribe endpoint not implemented, using client endpoint)
+            await api('/api/client/push/unsubscribe', 'POST', { 
+              endpoint: _adminPushSubscription.endpoint 
+            });
+            
+            _adminPushSubscription = null;
+          }
+          
+          alert('✅ Admin push notifications disabled.');
+          checkAdminNotificationStatus();
+        } catch (err) {
+          console.error('Disable admin notifications error:', err);
+          alert('❌ Failed to disable notifications.\n\n' + err.message);
+        }
+      }
+
+      function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - base64String.length % 4) % 4);
+        const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+        const rawData = window.atob(base64);
+        const outputArray = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; ++i) {
+          outputArray[i] = rawData.charCodeAt(i);
+        }
+        return outputArray;
+      }
+
+      // Check admin notification status when config tab is loaded
+      const originalLoadConfig = loadConfig;
+      loadConfig = async function() {
+        await originalLoadConfig();
+        setTimeout(checkAdminNotificationStatus, 100);
+      };
+
     </script>
   </body>
 </html>

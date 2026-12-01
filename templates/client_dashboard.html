@@ -3154,6 +3154,29 @@
           </div>
           <button class="btn btn-outline btn-sm" onclick="saveProfile()">Save Gender</button>
           <p id="profileMsg" class="form-msg"></p>
+          
+          <!-- Notification Settings -->
+          <div style="margin-top:2rem;padding-top:2rem;border-top:1px solid var(--border)">
+            <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:1.25rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border)">🔔 Push Notifications</h4>
+            <div style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:1rem;margin-bottom:1rem">
+              <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.75rem">
+                <i class="fas fa-bell" style="font-size:1.5rem;color:var(--primary)"></i>
+                <div style="flex:1">
+                  <strong style="display:block;font-size:0.95rem;color:var(--text);margin-bottom:0.25rem">Enable Push Notifications</strong>
+                  <span style="font-size:0.85rem;color:var(--text2)">Get updates about workouts, messages, and gym announcements</span>
+                </div>
+              </div>
+              <div id="notificationStatus" style="font-size:0.85rem;padding:0.75rem;background:var(--bg2);border-radius:var(--radius-sm);margin-bottom:0.75rem"></div>
+              <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+                <button class="btn btn-primary btn-sm" id="enableNotifBtn" onclick="enableNotifications()">
+                  <i class="fas fa-bell"></i> Enable Notifications
+                </button>
+                <button class="btn btn-outline btn-sm" id="disableNotifBtn" onclick="disableNotifications()" style="display:none">
+                  <i class="fas fa-bell-slash"></i> Disable Notifications
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="form-section">
           <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:1.25rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border)">🎯 Fitness Profile</h4>
@@ -4928,5 +4951,164 @@ async function loadClientCheckinHistory() {
 }
 
 // Hook gym tab into the tab-switcher — handled by switchTab() above
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PUSH NOTIFICATIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+let _pushSubscription = null;
+const VAPID_PUBLIC_KEY = 'BHm9KIJ7QW3bVxM1kRdyKsplUKqL8v6F8QHC5oA3hJnUK_y8IH6zH13kRwLMW-rEqhO8c_pR9V5-_HqZvLJGZJo';
+
+async function checkNotificationStatus() {
+  const statusEl = document.getElementById('notificationStatus');
+  const enableBtn = document.getElementById('enableNotifBtn');
+  const disableBtn = document.getElementById('disableNotifBtn');
+  
+  if (!('Notification' in window)) {
+    statusEl.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ❌ Push notifications not supported by your browser';
+    statusEl.style.color = '#ff4444';
+    enableBtn.style.display = 'none';
+    return;
+  }
+  
+  if (!('serviceWorker' in navigator)) {
+    statusEl.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ❌ Service Worker not supported';
+    statusEl.style.color = '#ff4444';
+    enableBtn.style.display = 'none';
+    return;
+  }
+  
+  const permission = Notification.permission;
+  
+  if (permission === 'denied') {
+    statusEl.innerHTML = '<i class="fas fa-ban"></i> ❌ Notifications blocked. Please enable in browser settings.';
+    statusEl.style.color = '#ff4444';
+    enableBtn.style.display = 'none';
+    disableBtn.style.display = 'none';
+  } else if (permission === 'granted') {
+    // Check if actually subscribed
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      const sub = await registration.pushManager.getSubscription();
+      if (sub) {
+        statusEl.innerHTML = '<i class="fas fa-check-circle"></i> ✅ Notifications enabled';
+        statusEl.style.color = '#44cc88';
+        enableBtn.style.display = 'none';
+        disableBtn.style.display = 'inline-block';
+        _pushSubscription = sub;
+      } else {
+        statusEl.innerHTML = '<i class="fas fa-info-circle"></i> ⏳ Permission granted but not subscribed';
+        statusEl.style.color = '#ffaa44';
+        enableBtn.style.display = 'inline-block';
+        disableBtn.style.display = 'none';
+      }
+    } catch (e) {
+      statusEl.innerHTML = '<i class="fas fa-exclamation-circle"></i> ⚠️ Error checking subscription status';
+      statusEl.style.color = '#ffaa44';
+    }
+  } else {
+    statusEl.innerHTML = '<i class="fas fa-info-circle"></i> 🔕 Notifications disabled. Click button to enable.';
+    statusEl.style.color = 'var(--text2)';
+    enableBtn.style.display = 'inline-block';
+    disableBtn.style.display = 'none';
+  }
+}
+
+async function enableNotifications() {
+  try {
+    const permission = await Notification.requestPermission();
+    
+    if (permission !== 'granted') {
+      alert('⚠️ Notification permission denied.\n\nTo enable notifications, please allow them in your browser settings.');
+      checkNotificationStatus();
+      return;
+    }
+    
+    // Register service worker if not already registered
+    const registration = await navigator.serviceWorker.register('/static/sw.js');
+    await navigator.serviceWorker.ready;
+    
+    // Subscribe to push
+    const sub = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+    });
+    
+    // Send subscription to server
+    const { ok } = await api('/api/client/push/subscribe', 'POST', sub.toJSON());
+    
+    if (ok) {
+      _pushSubscription = sub;
+      alert('✅ Push notifications enabled!\n\nYou will now receive updates about workouts, messages, and gym announcements.');
+      checkNotificationStatus();
+    } else {
+      throw new Error('Failed to save subscription to server');
+    }
+  } catch (err) {
+    console.error('Enable notifications error:', err);
+    alert('❌ Failed to enable notifications.\n\n' + err.message);
+  }
+}
+
+async function disableNotifications() {
+  if (!confirm('Disable push notifications?\n\nYou will no longer receive workout updates, messages, or gym announcements.')) {
+    return;
+  }
+  
+  try {
+    if (_pushSubscription) {
+      await _pushSubscription.unsubscribe();
+      
+      // Notify server
+      await api('/api/client/push/unsubscribe', 'POST', { 
+        endpoint: _pushSubscription.endpoint 
+      });
+      
+      _pushSubscription = null;
+    }
+    
+    alert('✅ Push notifications disabled.');
+    checkNotificationStatus();
+  } catch (err) {
+    console.error('Disable notifications error:', err);
+    alert('❌ Failed to disable notifications.\n\n' + err.message);
+  }
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/\-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+// Check status on profile tab load
+function switchTab(name) {
+  document.querySelectorAll('.portal-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.portal-nav-btn[data-ptab]').forEach(b => b.classList.remove('active'));
+  document.getElementById('ptab-' + name)?.classList.add('active');
+  document.querySelector(`[data-ptab="${name}"]`)?.classList.add('active');
+  document.getElementById('mobTabTitle').textContent =
+    document.querySelector(`[data-ptab="${name}"]`)?.textContent?.trim() || name;
+  closeSidebar();
+  if (name === 'checkins') loadCheckinHistory();
+  if (name === 'progress') { loadProgress(); loadProgressPhotos(); }
+  if (name === 'messages') { _lastMsgIds.clear(); document.getElementById('chatBox').innerHTML = '<p class="empty-state" id="chatEmpty">Loading messages...</p>'; loadMessages(); startMsgPolling(); } else { stopMsgPolling(); }
+  if (name === 'workouts') loadWorkout();
+  if (name === 'nutrition') { loadNutrition(); loadMealChecklist(); }
+  if (name === 'schedule') loadSessions();
+  if (name === 'payments') loadInvoices();
+  if (name === 'tracker') loadTracker();
+  if (name === 'profile') { loadFitnessProfile(); checkNotificationStatus(); }
+  if (name === 'goals') loadGoals();
+  if (name === 'badges') loadBadges();
+  if (name === 'tips') { loadTips(); loadReportCards(); loadSupplements(); loadPersonalRecords(); loadBodyFatChart(); }
+  if (name === 'gym') loadGymTab();
+}
+
 </script>
 {% endblock %}
