@@ -5016,7 +5016,16 @@ async function checkNotificationStatus() {
 
 async function enableNotifications() {
   try {
+    console.log('🔔 Starting notification enable process...');
+    
+    // Check if running on localhost or HTTPS
+    if (location.protocol !== 'https:' && !location.hostname.match(/^(localhost|127\.0\.0\.1)$/)) {
+      alert('⚠️ Push notifications require HTTPS.\n\nPlease access the site using https:// or localhost');
+      return;
+    }
+    
     const permission = await Notification.requestPermission();
+    console.log('Permission result:', permission);
     
     if (permission !== 'granted') {
       alert('⚠️ Notification permission denied.\n\nTo enable notifications, please allow them in your browser settings.');
@@ -5025,28 +5034,51 @@ async function enableNotifications() {
     }
     
     // Register service worker if not already registered
+    console.log('Registering service worker...');
     const registration = await navigator.serviceWorker.register('/static/sw.js');
+    console.log('Service worker registered:', registration);
+    
     await navigator.serviceWorker.ready;
+    console.log('Service worker ready');
     
     // Subscribe to push
+    console.log('Subscribing to push with VAPID key:', VAPID_PUBLIC_KEY.substring(0, 20) + '...');
     const sub = await registration.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
     });
+    console.log('Push subscription created:', sub.endpoint);
     
     // Send subscription to server
-    const { ok } = await api('/api/client/push/subscribe', 'POST', sub.toJSON());
+    console.log('Sending subscription to server...');
+    const { ok, data } = await api('/api/client/push/subscribe', 'POST', sub.toJSON());
+    console.log('Server response:', ok, data);
     
     if (ok) {
       _pushSubscription = sub;
       alert('✅ Push notifications enabled!\n\nYou will now receive updates about workouts, messages, and gym announcements.');
       checkNotificationStatus();
     } else {
-      throw new Error('Failed to save subscription to server');
+      throw new Error('Failed to save subscription to server: ' + (data?.error || 'Unknown error'));
     }
   } catch (err) {
     console.error('Enable notifications error:', err);
-    alert('❌ Failed to enable notifications.\n\n' + err.message);
+    
+    // More detailed error messages
+    let errorMsg = '❌ Failed to enable notifications.\n\n';
+    
+    if (err.message.includes('applicationServerKey')) {
+      errorMsg += 'Error: Invalid VAPID public key.\n\nPlease contact support.';
+    } else if (err.message.includes('https')) {
+      errorMsg += 'Error: HTTPS required.\n\nPush notifications only work on HTTPS or localhost.';
+    } else if (err.message.includes('service worker')) {
+      errorMsg += 'Error: Service worker registration failed.\n\nTry refreshing the page.';
+    } else {
+      errorMsg += err.message;
+    }
+    
+    errorMsg += '\n\n(Check browser console for details)';
+    alert(errorMsg);
   }
 }
 

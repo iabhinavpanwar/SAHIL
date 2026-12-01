@@ -3088,6 +3088,25 @@
               </div>
 
             <p id="configMsg" class="form-msg"></p>
+            
+            <!-- Notification Settings Section -->
+            <div style="margin-top:2rem;padding:1.5rem;background:var(--card);border:1px solid var(--border);border-radius:var(--radius)">
+              <h4 style="font-size:0.95rem;margin-bottom:1rem;color:var(--text);display:flex;align-items:center;gap:0.5rem">
+                <i class="fas fa-bell"></i> Push Notifications (Admin)
+              </h4>
+              <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">
+                Enable push notifications to receive alerts when clients send messages, book sessions, or report bugs.
+              </p>
+              <div id="adminNotificationStatus" style="font-size:0.85rem;padding:0.75rem;background:var(--bg3);border-radius:var(--radius-sm);margin-bottom:0.75rem;border:1px solid var(--border)"></div>
+              <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+                <button class="btn btn-primary btn-sm" id="adminEnableNotifBtn" onclick="adminEnableNotifications()">
+                  <i class="fas fa-bell"></i> Enable Notifications
+                </button>
+                <button class="btn btn-outline btn-sm" id="adminDisableNotifBtn" onclick="adminDisableNotifications()" style="display:none">
+                  <i class="fas fa-bell-slash"></i> Disable Notifications
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- SERVICES -->
@@ -3201,25 +3220,6 @@
               All Leads &amp; Newsletter Signups
             </h4>
             <div class="items-list" id="leadsList"></div>
-          </div>
-
-          <!-- Notification Settings Section -->
-          <div style="margin-top:2rem;padding:1.5rem;background:var(--card);border:1px solid var(--border);border-radius:var(--radius)">
-            <h4 style="font-size:0.95rem;margin-bottom:1rem;color:var(--text);display:flex;align-items:center;gap:0.5rem">
-              <i class="fas fa-bell"></i> Push Notifications (Admin)
-            </h4>
-            <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">
-              Enable push notifications to receive alerts when clients send messages, book sessions, or report bugs.
-            </p>
-            <div id="adminNotificationStatus" style="font-size:0.85rem;padding:0.75rem;background:var(--bg3);border-radius:var(--radius-sm);margin-bottom:0.75rem;border:1px solid var(--border)"></div>
-            <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
-              <button class="btn btn-primary btn-sm" id="adminEnableNotifBtn" onclick="adminEnableNotifications()">
-                <i class="fas fa-bell"></i> Enable Notifications
-              </button>
-              <button class="btn btn-outline btn-sm" id="adminDisableNotifBtn" onclick="adminDisableNotifications()" style="display:none">
-                <i class="fas fa-bell-slash"></i> Disable Notifications
-              </button>
-            </div>
           </div>
 
           <!-- CHECK-INS -->
@@ -9261,7 +9261,16 @@ Choose an option (1, 2, or 3):`;
 
       async function adminEnableNotifications() {
         try {
+          console.log('🔔 Starting admin notification enable process...');
+          
+          // Check if running on localhost or HTTPS
+          if (location.protocol !== 'https:' && !location.hostname.match(/^(localhost|127\.0\.0\.1)$/)) {
+            alert('⚠️ Push notifications require HTTPS.\n\nPlease access the site using https:// or localhost');
+            return;
+          }
+          
           const permission = await Notification.requestPermission();
+          console.log('Permission result:', permission);
           
           if (permission !== 'granted') {
             alert('⚠️ Notification permission denied.\n\nTo enable notifications, please allow them in your browser settings.');
@@ -9270,28 +9279,51 @@ Choose an option (1, 2, or 3):`;
           }
           
           // Register service worker if not already registered
+          console.log('Registering service worker...');
           const registration = await navigator.serviceWorker.register('/static/sw.js');
+          console.log('Service worker registered:', registration);
+          
           await navigator.serviceWorker.ready;
+          console.log('Service worker ready');
           
           // Subscribe to push
+          console.log('Subscribing to push with VAPID key:', VAPID_PUBLIC_KEY.substring(0, 20) + '...');
           const sub = await registration.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
           });
+          console.log('Push subscription created:', sub.endpoint);
           
           // Send subscription to server
-          const { ok } = await api('/api/admin/push/subscribe', 'POST', sub.toJSON());
+          console.log('Sending subscription to server...');
+          const { ok, data } = await api('/api/admin/push/subscribe', 'POST', sub.toJSON());
+          console.log('Server response:', ok, data);
           
           if (ok) {
             _adminPushSubscription = sub;
             alert('✅ Admin push notifications enabled!\n\nYou will now receive alerts for new messages, session bookings, and bug reports.');
             checkAdminNotificationStatus();
           } else {
-            throw new Error('Failed to save subscription to server');
+            throw new Error('Failed to save subscription to server: ' + (data?.error || 'Unknown error'));
           }
         } catch (err) {
           console.error('Enable admin notifications error:', err);
-          alert('❌ Failed to enable notifications.\n\n' + err.message);
+          
+          // More detailed error messages
+          let errorMsg = '❌ Failed to enable notifications.\n\n';
+          
+          if (err.message.includes('applicationServerKey')) {
+            errorMsg += 'Error: Invalid VAPID public key.\n\nPlease contact support.';
+          } else if (err.message.includes('https')) {
+            errorMsg += 'Error: HTTPS required.\n\nPush notifications only work on HTTPS or localhost.';
+          } else if (err.message.includes('service worker')) {
+            errorMsg += 'Error: Service worker registration failed.\n\nTry refreshing the page.';
+          } else {
+            errorMsg += err.message;
+          }
+          
+          errorMsg += '\n\n(Check browser console for details)';
+          alert(errorMsg);
         }
       }
 
