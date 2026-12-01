@@ -3259,6 +3259,9 @@
         <p>Your gym membership status and attendance history</p>
       </div>
 
+      <!-- Gym Announcements -->
+      <div id="gymAnnouncementsSection" style="margin-bottom:1.5rem"></div>
+
       <!-- Membership Card -->
       <div id="gymMembershipCard" style="margin-bottom:1.5rem"></div>
 
@@ -4787,7 +4790,49 @@ async function markAllNotifsRead() {
 // ═══════════════════════════════════════════════════════════════════════
 
 async function loadGymTab() {
-  await Promise.all([loadMembershipCard(), loadClientCheckinHistory(), generateQRCode()]);
+  await Promise.all([loadGymAnnouncements(), loadMembershipCard(), loadClientCheckinHistory(), generateQRCode()]);
+}
+
+async function loadGymAnnouncements() {
+  const wrap = document.getElementById('gymAnnouncementsSection');
+  if (!wrap) return;
+  
+  const { data } = await api('/api/client/gym/announcements');
+  if (!data || !data.length) {
+    wrap.innerHTML = ''; // Hide section if no announcements
+    return;
+  }
+  
+  const typeIcons = { info: 'ℹ️', warning: '⚠️', urgent: '🚨', holiday: '🎉' };
+  const typeColors = { 
+    info: 'linear-gradient(135deg, rgba(232,255,0,0.1), rgba(232,255,0,0.05))',
+    warning: 'linear-gradient(135deg, rgba(255,152,0,0.15), rgba(255,152,0,0.05))', 
+    urgent: 'linear-gradient(135deg, rgba(220,53,69,0.15), rgba(220,53,69,0.05))',
+    holiday: 'linear-gradient(135deg, rgba(40,167,69,0.15), rgba(40,167,69,0.05))'
+  };
+  const typeBorderColors = { info: 'rgba(232,255,0,0.3)', warning: 'rgba(255,152,0,0.4)', urgent: 'rgba(220,53,69,0.4)', holiday: 'rgba(40,167,69,0.4)' };
+  
+  wrap.innerHTML = `
+    <div style="margin-bottom:1.5rem">
+      <h4 style="font-size:0.85rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--text3);margin-bottom:0.75rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border)">
+        📢 Gym Announcements
+      </h4>
+      <div style="display:flex;flex-direction:column;gap:0.75rem">
+        ${data.map(ann => `
+          <div style="background:${typeColors[ann.type] || typeColors.info};border:1px solid ${typeBorderColors[ann.type] || typeBorderColors.info};border-radius:var(--radius);padding:1rem;position:relative">
+            <div style="display:flex;align-items:start;gap:0.75rem">
+              <span style="font-size:1.5rem;flex-shrink:0">${typeIcons[ann.type] || '📢'}</span>
+              <div style="flex:1">
+                <strong style="display:block;font-size:1rem;color:var(--text);margin-bottom:0.25rem">${esc(ann.title)}</strong>
+                ${ann.message ? `<p style="font-size:0.9rem;color:var(--text2);margin:0.5rem 0 0 0;line-height:1.5">${esc(ann.message)}</p>` : ''}
+                <span style="display:block;font-size:0.7rem;color:var(--text3);margin-top:0.5rem">Posted: ${esc(ann.created)}</span>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
 }
 
 function generateQRCode() {

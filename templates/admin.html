@@ -2588,6 +2588,9 @@
           <button class="sidebar-btn" data-tab="gym_guests">
             <i class="fas fa-file-invoice-dollar"></i> Guest Invoices
           </button>
+          <button class="sidebar-btn" data-tab="gym_announcements">
+            <i class="fas fa-bullhorn"></i> Gym Announcements
+          </button>
         </nav>
         <a href="{{ url_for('logout') }}" class="sidebar-logout"
           ><i class="fas fa-sign-out-alt"></i> Logout</a
@@ -3715,8 +3718,16 @@
               <button class="btn btn-primary" onclick="openWalkinModal()">+ Log Entry</button>
             </div>
             <div style="display:flex;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap;align-items:center">
-              <input type="date" id="walkinDateFilter" style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:.45rem .75rem;font-size:.85rem" onchange="loadWalkins()" />
-              <button class="btn btn-sm btn-outline" onclick="document.getElementById('walkinDateFilter').value='';loadWalkins()">Clear</button>
+              <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+                <label style="font-size:0.85rem;color:var(--text3)">From:</label>
+                <input type="date" id="walkinStartDate" style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:.45rem .75rem;font-size:.85rem" onchange="loadWalkins()" />
+                <label style="font-size:0.85rem;color:var(--text3)">To:</label>
+                <input type="date" id="walkinEndDate" style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:.45rem .75rem;font-size:.85rem" onchange="loadWalkins()" />
+              </div>
+              <button class="btn btn-sm btn-outline" onclick="setWalkinDateRange('today')">Today</button>
+              <button class="btn btn-sm btn-outline" onclick="setWalkinDateRange('week')">This Week</button>
+              <button class="btn btn-sm btn-outline" onclick="setWalkinDateRange('month')">This Month</button>
+              <button class="btn btn-sm btn-outline" onclick="document.getElementById('walkinStartDate').value='';document.getElementById('walkinEndDate').value='';loadWalkins()">Clear</button>
             </div>
             <div class="items-list" id="walkinsList"></div>
           </div>
@@ -3757,6 +3768,18 @@
               <button class="btn btn-primary" onclick="openGuestInvoiceModal()">+ New Invoice</button>
             </div>
             <div class="items-list" id="guestInvoicesList"></div>
+          </div>
+
+          <!-- ── GYM: ANNOUNCEMENTS ───────────────────────────────────────────── -->
+          <div class="tab-panel" id="tab-gym_announcements">
+            <div class="panel-header">
+              <h3>📢 Gym Announcements</h3>
+              <button class="btn btn-primary" onclick="openGymAnnouncementModal()">+ New Announcement</button>
+            </div>
+            <p style="font-size:0.9rem;color:var(--text2);margin-bottom:1rem">
+              Post announcements that appear in clients' "My Membership" dashboard. Active members receive push notifications.
+            </p>
+            <div class="items-list" id="gymAnnouncementsList"></div>
           </div>
 
         </div>
@@ -5131,6 +5154,61 @@
         </div>
       </div>
     </div>
+
+    <!-- ── GYM: Subscription History Modal ──────────────────────────────────── -->
+    <div class="modal" id="subscriptionHistoryModal">
+      <div class="modal-box" style="max-width:700px">
+        <div class="modal-header">
+          <h3>📜 Subscription History — <span id="subHistoryClientName"></span></h3>
+          <button onclick="closeModal('subscriptionHistoryModal')">&times;</button>
+        </div>
+        <div id="subscriptionHistoryList" style="max-height:500px;overflow-y:auto"></div>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('subscriptionHistoryModal')">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── GYM: Announcement Modal ───────────────────────────────────────────── -->
+    <div class="modal" id="gymAnnouncementModal">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h3 id="gymAnnModalTitle">New Gym Announcement</h3>
+          <button onclick="closeModal('gymAnnouncementModal')">&times;</button>
+        </div>
+        <input type="hidden" id="gymAnnId" />
+        <div class="form-group">
+          <label>Title * <span style="font-size:0.8rem;color:var(--text3)">(e.g., "Gym Closed Tomorrow")</span></label>
+          <input type="text" id="gymAnnTitle" maxlength="200" placeholder="Short announcement title" />
+        </div>
+        <div class="form-group">
+          <label>Message <span style="font-size:0.8rem;color:var(--text3)">(Visible in client dashboard)</span></label>
+          <textarea id="gymAnnMessage" rows="4" maxlength="2000" placeholder="Detailed message for members..."></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Type</label>
+            <select id="gymAnnType" style="background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);padding:0.75rem 1rem;font-size:0.95rem;width:100%">
+              <option value="info">ℹ️ Info</option>
+              <option value="warning">⚠️ Warning</option>
+              <option value="urgent">🚨 Urgent</option>
+              <option value="holiday">🎉 Holiday/Event</option>
+            </select>
+          </div>
+          <div class="form-group" style="justify-content:flex-end;padding-top:1.5rem">
+            <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
+              <input type="checkbox" id="gymAnnActive" checked /> Active (visible + push notification)
+            </label>
+          </div>
+        </div>
+        <p id="gymAnnMsg" class="form-msg"></p>
+        <div class="modal-footer">
+          <button class="btn btn-outline" onclick="closeModal('gymAnnouncementModal')">Cancel</button>
+          <button class="btn btn-primary" onclick="saveGymAnnouncement()">Post Announcement</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ══════════════════════════════════════════════════════════════════════
      THEME COLOR FEATURE — HTML + CSS + JS
      Paste this entire block right BEFORE the closing </body> tag in admin.html
@@ -5520,6 +5598,7 @@
           gym_walkins: loadWalkins,
           gym_qr_scanner: loadQRScanner,
           gym_guests:  loadGuestInvoices,
+          gym_announcements: loadGymAnnouncements,
         };
         loaders[name]?.();
       }
@@ -8434,10 +8513,52 @@
               <span style="font-size:1rem;font-weight:700;color:var(--primary)">₹${esc(String(s.plan_price))}</span>
               <span class="item-badge ${sc[s.status] || 'draft'}">${esc(s.status)}</span>
               <span class="item-badge ${pc[s.payment_status] || 'draft'}">${esc(s.payment_status || 'unpaid')}</span>
+              <button class="btn btn-sm btn-outline" onclick="viewSubscriptionHistory('${s.client_id}', '${esc(s.client_name)}')" title="View subscription history"><i class="fas fa-history"></i></button>
               <button class="btn btn-sm btn-outline" onclick="openGymSubEdit(${JSON.stringify(s).replace(/"/g,'&quot;')})"><i class="fas fa-edit"></i></button>
               <button class="btn btn-sm btn-danger" onclick="deleteGymSub('${s._id}',this)"><i class="fas fa-trash"></i></button>
             </div>
           </div>`).join('');
+      }
+
+      async function viewSubscriptionHistory(clientId, clientName) {
+        const { data } = await api(`/api/admin/gym/subscriptions/client/${clientId}`);
+        document.getElementById('subHistoryClientName').textContent = clientName;
+        const list = document.getElementById('subscriptionHistoryList');
+        
+        if (!data || !data.length) {
+          list.innerHTML = '<p class="empty-state">No subscription history found.</p>';
+          openModal('subscriptionHistoryModal');
+          return;
+        }
+        
+        const sc = { active: 'active', expired: 'inactive', paused: 'draft', cancelled: 'inactive' };
+        const pc = { paid: 'active', unpaid: 'draft' };
+        
+        list.innerHTML = data.map((s, idx) => `
+          <div style="padding:1rem;background:var(--card);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:0.75rem">
+            <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:0.5rem">
+              <div>
+                <strong style="font-size:1.05rem;color:var(--text)">${esc(s.plan_name)}</strong>
+                ${idx === 0 ? '<span style="display:inline-block;margin-left:0.5rem;padding:0.15rem 0.4rem;background:var(--primary);color:#000;font-size:0.65rem;border-radius:3px;font-weight:700">LATEST</span>' : ''}
+              </div>
+              <div style="text-align:right">
+                <span class="item-badge ${sc[s.status] || 'draft'}" style="margin-left:0.5rem">${esc(s.status)}</span>
+                <span class="item-badge ${pc[s.payment_status] || 'draft'}" style="margin-left:0.5rem">${esc(s.payment_status || 'unpaid')}</span>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0.5rem;font-size:0.85rem;color:var(--text2)">
+              <div><strong>Duration:</strong> ${s.duration_days} days</div>
+              <div><strong>Start:</strong> ${esc(s.start_date)}</div>
+              <div><strong>End:</strong> ${esc(s.end_date)}</div>
+              <div><strong>Price:</strong> ₹${esc(String(s.plan_price))}</div>
+              ${s.session_limit ? `<div><strong>Sessions:</strong> ${s.session_limit}</div>` : ''}
+              ${s.payment_method ? `<div><strong>Payment:</strong> ${esc(s.payment_method)}</div>` : ''}
+            </div>
+            ${s.notes ? `<p style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border);font-size:0.85rem;color:var(--text3)">${esc(s.notes)}</p>` : ''}
+          </div>
+        `).join('');
+        
+        openModal('subscriptionHistoryModal');
       }
 
       async function openGymSubModal() {
@@ -8551,8 +8672,14 @@ Choose an option (1, 2, or 3):`;
       // ── WALK-IN LOG ──────────────────────────────────────────────────────────
 
       async function loadWalkins() {
-        const dateVal = document.getElementById('walkinDateFilter')?.value || '';
-        const url = '/api/admin/gym/walkins' + (dateVal ? `?date=${dateVal}` : '');
+        const startDate = document.getElementById('walkinStartDate')?.value || '';
+        const endDate = document.getElementById('walkinEndDate')?.value || '';
+        let url = '/api/admin/gym/walkins';
+        const params = [];
+        if (startDate) params.push(`start_date=${startDate}`);
+        if (endDate) params.push(`end_date=${endDate}`);
+        if (params.length) url += '?' + params.join('&');
+        
         const { data } = await api(url);
         const list = document.getElementById('walkinsList');
         if (!data.length) { list.innerHTML = '<p class="empty-state">No walk-ins recorded.</p>'; return; }
@@ -8569,6 +8696,29 @@ Choose an option (1, 2, or 3):`;
               <button class="btn btn-sm btn-danger" onclick="deleteWalkin('${w._id}',this)"><i class="fas fa-trash"></i></button>
             </div>
           </div>`).join('');
+      }
+
+      function setWalkinDateRange(range) {
+        const today = new Date();
+        const startInput = document.getElementById('walkinStartDate');
+        const endInput = document.getElementById('walkinEndDate');
+        
+        if (range === 'today') {
+          const dateStr = today.toISOString().split('T')[0];
+          startInput.value = dateStr;
+          endInput.value = dateStr;
+        } else if (range === 'week') {
+          const weekStart = new Date(today);
+          weekStart.setDate(today.getDate() - today.getDay()); // Sunday
+          startInput.value = weekStart.toISOString().split('T')[0];
+          endInput.value = today.toISOString().split('T')[0];
+        } else if (range === 'month') {
+          const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+          startInput.value = monthStart.toISOString().split('T')[0];
+          endInput.value = today.toISOString().split('T')[0];
+        }
+        
+        loadWalkins();
       }
 
       async function openWalkinModal() {
@@ -8676,6 +8826,94 @@ Choose an option (1, 2, or 3):`;
       async function deleteGuestInvoice(id, btnEl) {
         if (!confirm('Delete this invoice?')) return;
         await act(btnEl, async () => { await api(`/api/admin/gym/guest_invoices/${id}`, 'DELETE'); await loadGuestInvoices(); });
+      }
+
+      // ── GYM ANNOUNCEMENTS ────────────────────────────────────────────────────
+
+      async function loadGymAnnouncements() {
+        const { data } = await api('/api/admin/gym/announcements');
+        const list = document.getElementById('gymAnnouncementsList');
+        if (!data.length) { list.innerHTML = '<p class="empty-state">No announcements yet.</p>'; return; }
+        
+        const typeIcons = { info: 'ℹ️', warning: '⚠️', urgent: '🚨', holiday: '🎉' };
+        const typeColors = { info: 'var(--primary)', warning: '#ff9800', urgent: '#dc3545', holiday: '#28a745' };
+        
+        list.innerHTML = data.map(ann => `
+          <div class="item-row" style="flex-wrap:wrap;gap:0.75rem;border-left:4px solid ${typeColors[ann.type] || 'var(--border)'}">
+            <div class="item-info" style="flex:1;min-width:200px">
+              <strong style="display:flex;align-items:center;gap:0.5rem">
+                <span style="font-size:1.2rem">${typeIcons[ann.type] || '📢'}</span>
+                ${esc(ann.title)}
+              </strong>
+              <span style="display:block;margin-top:0.25rem">${esc(ann.message || '')}</span>
+              <span style="display:block;margin-top:0.5rem;font-size:0.75rem;color:var(--text3)">Posted: ${esc(ann.created)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">
+              <span class="item-badge ${ann.active ? 'active' : 'inactive'}">${ann.active ? 'Active' : 'Inactive'}</span>
+              <button class="btn btn-sm btn-outline" onclick="openEditGymAnnouncement(${JSON.stringify(ann).replace(/"/g,'&quot;')})"><i class="fas fa-edit"></i></button>
+              <button class="btn btn-sm btn-danger" onclick="deleteGymAnnouncement('${ann._id}',this)"><i class="fas fa-trash"></i></button>
+            </div>
+          </div>`).join('');
+      }
+
+      function openGymAnnouncementModal() {
+        document.getElementById('gymAnnId').value = '';
+        document.getElementById('gymAnnTitle').value = '';
+        document.getElementById('gymAnnMessage').value = '';
+        document.getElementById('gymAnnType').value = 'info';
+        document.getElementById('gymAnnActive').checked = true;
+        document.getElementById('gymAnnMsg').textContent = '';
+        document.getElementById('gymAnnModalTitle').textContent = 'New Gym Announcement';
+        openModal('gymAnnouncementModal');
+      }
+
+      function openEditGymAnnouncement(ann) {
+        document.getElementById('gymAnnId').value = ann._id;
+        document.getElementById('gymAnnTitle').value = ann.title;
+        document.getElementById('gymAnnMessage').value = ann.message || '';
+        document.getElementById('gymAnnType').value = ann.type || 'info';
+        document.getElementById('gymAnnActive').checked = ann.active;
+        document.getElementById('gymAnnMsg').textContent = '';
+        document.getElementById('gymAnnModalTitle').textContent = 'Edit Gym Announcement';
+        openModal('gymAnnouncementModal');
+      }
+
+      async function saveGymAnnouncement() {
+        const id = document.getElementById('gymAnnId').value;
+        const title = document.getElementById('gymAnnTitle').value.trim();
+        if (!title) { msg('gymAnnMsg', 'Title required', false); return; }
+        
+        const body = {
+          title: title,
+          message: document.getElementById('gymAnnMessage').value.trim(),
+          type: document.getElementById('gymAnnType').value,
+          active: document.getElementById('gymAnnActive').checked,
+        };
+        
+        const { ok } = id
+          ? await api(`/api/admin/gym/announcements/${id}`, 'PUT', body)
+          : await api('/api/admin/gym/announcements', 'POST', body);
+        
+        if (ok) { 
+          closeModal('gymAnnouncementModal'); 
+          loadGymAnnouncements();
+          if (!id && body.active) {
+            // Show success message for new announcement with notification
+            setTimeout(() => {
+              alert('✅ Announcement posted!\n\nPush notifications sent to all active gym members.');
+            }, 300);
+          }
+        } else {
+          msg('gymAnnMsg', 'Failed to save announcement', false);
+        }
+      }
+
+      async function deleteGymAnnouncement(id, btnEl) {
+        if (!confirm('Delete this announcement?')) return;
+        await act(btnEl, async () => { 
+          await api(`/api/admin/gym/announcements/${id}`, 'DELETE'); 
+          await loadGymAnnouncements(); 
+        });
       }
 
       // ── QR SCANNER ───────────────────────────────────────────────────────────
@@ -8788,6 +9026,14 @@ Choose an option (1, 2, or 3):`;
           sub.end_date >= today  // Real-time expiry check
         ) : null;
         
+        // ✅ PAYMENT STATUS ENFORCEMENT - Block check-in if subscription unpaid
+        if (activeSub && activeSub.payment_status === 'unpaid') {
+          if (statusEl) statusEl.textContent = `💳 Payment Required - Unpaid Membership`;
+          alert(`⚠️ ${userName} has UNPAID MEMBERSHIP!\n\n📋 Plan: ${activeSub.plan_name}\n💰 Amount: ₹${activeSub.plan_price}\n📅 Valid Until: ${activeSub.end_date}\n\n❌ Check-in BLOCKED until payment is collected.\n\nPlease collect payment and update subscription status in the Subscriptions tab.`);
+          setTimeout(() => loadQRScanner(), 2000); // Restart scanner
+          return;
+        }
+        
         // Check session limit if subscription has one
         if (activeSub && activeSub.session_limit) {
           // Count check-ins for this subscription period (optimized query with date filter)
@@ -8808,30 +9054,66 @@ Choose an option (1, 2, or 3):`;
           if (statusEl) statusEl.textContent = `📊 Sessions remaining: ${remaining}/${activeSub.session_limit}`;
         }
         
-        // If no active membership, prompt admin
+        // ✅ AUTO-FILL GUEST INVOICE FOR EXPIRED MEMBERS - Instead of free check-in
         if (!activeSub) {
-          const proceed = confirm(
-            `⚠️ ${userName} has NO ACTIVE MEMBERSHIP!\n\n` +
-            `Click OK to check-in for FREE\n` +
-            `Click Cancel to create Guest Invoice (₹200)`
-          );
+          if (statusEl) statusEl.textContent = '📝 Membership expired - Opening guest invoice...';
           
-          if (!proceed) {
-            // Admin chose to create guest invoice
-            if (statusEl) statusEl.textContent = '📝 Opening guest invoice form...';
-            // Switch to Guest Invoices tab and pre-fill
-            const guestTab = document.querySelector('[data-tab="gym-guest-invoices"]');
+          // Check if member had a previous subscription (expired member vs new guest)
+          const expiredSub = subData ? subData.find(sub => 
+            sub.client_id === clientId && 
+            sub.status === 'active' &&
+            sub.end_date < today  // Expired
+          ) : null;
+          
+          if (expiredSub) {
+            // EXPIRED MEMBER - Auto-fill guest invoice
+            alert(`⏰ ${userName}'s membership EXPIRED on ${expiredSub.end_date}!\n\n📋 Previous Plan: ${expiredSub.plan_name}\n\n💡 Opening Guest Invoice form with pre-filled details.\n\nPlease set the amount and create invoice.`);
+            
+            // Switch to Guest Invoices tab and pre-fill form
+            const guestTab = document.querySelector('[data-tab="gym_guests"]');
             if (guestTab) {
               guestTab.click();
               setTimeout(() => {
-                const nameInput = document.getElementById('guestInvoiceName');
+                // Pre-fill guest invoice form
+                const nameInput = document.getElementById('gInvGuestName');
+                const purposeInput = document.getElementById('gInvPurpose');
+                const notesInput = document.getElementById('gInvNotes');
+                
                 if (nameInput) nameInput.value = userName;
+                if (purposeInput) purposeInput.value = `Day Pass (Expired member - Last plan: ${expiredSub.plan_name})`;
+                if (notesInput) notesInput.value = `Membership expired on ${expiredSub.end_date}. QR scan from ${today}.`;
+                
+                // Open the modal
+                openGuestInvoiceModal();
               }, 300);
             }
             return;
+          } else {
+            // NEW GUEST (no previous subscription)
+            const proceed = confirm(
+              `⚠️ ${userName} has NO ACTIVE MEMBERSHIP!\n\n` +
+              `This appears to be a NEW GUEST (no subscription history).\n\n` +
+              `Click OK to check-in for FREE\n` +
+              `Click Cancel to create Guest Invoice`
+            );
+            
+            if (!proceed) {
+              // Admin chose to create guest invoice for new guest
+              if (statusEl) statusEl.textContent = '📝 Opening guest invoice form...';
+              const guestTab = document.querySelector('[data-tab="gym_guests"]');
+              if (guestTab) {
+                guestTab.click();
+                setTimeout(() => {
+                  const nameInput = document.getElementById('gInvGuestName');
+                  if (nameInput) nameInput.value = userName;
+                  openGuestInvoiceModal();
+                }, 300);
+              }
+              return;
+            }
+            // Admin clicked OK - proceed with free check-in for new guest
+            if (statusEl) statusEl.textContent = '⚠️ Checking in without active membership...';
           }
-          // Admin clicked OK - proceed with free check-in
-          if (statusEl) statusEl.textContent = '⚠️ Checking in without active membership...';
         }
         
         // Log walk-in via API

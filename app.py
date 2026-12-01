@@ -354,6 +354,7 @@ try:
     gym_subs_col         = db['gym_subscriptions']
     gym_walkins_col      = db['gym_walkins']
     gym_guest_inv_col    = db['gym_guest_invoices']
+    gym_announcements_col= db['gym_announcements']
     logger.info("MongoDB connected")
 except Exception as e:
     logger.error(f"MongoDB failed: {e}")
@@ -364,6 +365,7 @@ except Exception as e:
     messages_col = sessions_col = measurements_col = payments_col = announcements_col = None
     push_subs_col = bugs_col = tips_col = goals_col = report_cards_col = supplements_col = None
     gym_plans_col = gym_subs_col = gym_walkins_col = gym_guest_inv_col = None
+    gym_announcements_col = None
 
 atexit.register(lambda: mongo_client.close() if mongo_client else None)
 
@@ -4715,6 +4717,17 @@ def admin_delete_gym_sub(sid):
     gym_subs_col.delete_one({'_id': oid})
     return jsonify({'status': 'deleted'})
 
+@app.route('/api/admin/gym/subscriptions/client/<client_id>', methods=['GET'])
+@login_required
+def admin_get_client_subscription_history(client_id):
+    """Get all subscriptions for a specific client (subscription history)"""
+    if gym_subs_col is None:
+        return jsonify([]), 200
+    subs = list(gym_subs_col.find({'client_id': client_id}).sort('start_date', -1))
+    for s in subs:
+        s['_id'] = str(s['_id'])
+    return jsonify(subs)
+
 # ── CLIENT — MEMBERSHIP ───────────────────────────────────────────────────────
 
 @app.route('/api/client/gym/membership', methods=['GET'])
@@ -4745,9 +4758,20 @@ def admin_get_walkins():
     limit = int(request.args.get('limit', 100))
     skip  = int(request.args.get('skip', 0))
     date_filter = request.args.get('date', '')
+    start_date = request.args.get('start_date', '')
+    end_date = request.args.get('end_date', '')
+    
     query = {}
     if date_filter:
         query['date'] = date_filter
+    elif start_date and end_date:
+        # Date range filter
+        query['date'] = {'$gte': start_date, '$lte': end_date}
+    elif start_date:
+        query['date'] = {'$gte': start_date}
+    elif end_date:
+        query['date'] = {'$lte': end_date}
+    
     docs = list(gym_walkins_col.find(query).sort('checkin_time', -1).skip(skip).limit(limit))
     for d in docs:
         d['_id'] = str(d['_id'])
@@ -4949,6 +4973,99 @@ def admin_delete_guest_invoice(iid):
         return jsonify({'error': 'Invalid id'}), 400
     gym_guest_inv_col.delete_one({'_id': oid})
     return jsonify({'status': 'deleted'})
+
+# ── GYM ANNOUNCEMENTS ─────────────────────────────────────────────────────────
+
+@app.route('/api/admin/gym/announcements', methods=['GET'])
+@login_required
+def admin_get_gym_announcements():
+    if gym_announcements_col is None:
+        return jsonify([]), 200
+    docs = list(gym_announcements_col.find({}).sort('created', -1))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+        d['created'] = to_ist(d.get('created'))
+    return jsonify(docs)
+
+@app.route('/api/admin/gym/announcements', methods=['POST'])
+@login_required
+def admin_create_gym_announcement():
+    if gym_announcements_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    b = request.json or {}
+    title = s(b.get('title', ''), 200)
+    message = s(b.get('message', ''), 2000)
+    ann_type = s(b.get('type', 'info'), 50)  # info, warning, urgent, holiday
+    active = bool(b.get('active', True))
+    
+    if not title:
+        return jsonify({'error': 'Title required'}), 400
+    
+    doc = {
+        'title':   title,
+        'message': message,
+        'type':    ann_type,
+        'active':  active,
+        'created': datetime.now(timezone.utc),
+    }
+    res = gym_announcements_col.insert_one(doc)
+    doc['_id'] = str(res.inserted_id)
+    doc['created'] = to_ist(doc['created'])
+    
+    # Send push notification to all gym members
+    if active and users_col is not None and gym_subs_col is not None:
+        # Get all clients with active gym subscriptions
+        active_members = gym_subs_col.find({'status': 'active'}, {'client_id': 1})
+        member_ids = set(sub.get('client_id') for sub in active_members if sub.get('client_id'))
+        
+        icon_map = {'info': 'ℹ️', 'warning': '⚠️', 'urgent': '🚨', 'holiday': '🎉'}
+        icon = icon_map.get(ann_type, '📢')
+        
+        for client_id in member_ids:
+            _push_notify(client_id, f'{icon} Gym: {title}', message[:100], '/client/dashboard', 'gym_announcement')
+        
+        logger.info(f'Sent gym announcement to {len(member_ids)} active members')
+    
+    return jsonify(doc), 201
+
+@app.route('/api/admin/gym/announcements/<aid>', methods=['PUT'])
+@login_required
+def admin_update_gym_announcement(aid):
+    if gym_announcements_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(aid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    b = request.json or {}
+    upd = {}
+    if 'title'   in b: upd['title']   = s(b['title'], 200)
+    if 'message' in b: upd['message'] = s(b['message'], 2000)
+    if 'type'    in b: upd['type']    = s(b['type'], 50)
+    if 'active'  in b: upd['active']  = bool(b['active'])
+    gym_announcements_col.update_one({'_id': oid}, {'$set': upd})
+    return jsonify({'status': 'updated'})
+
+@app.route('/api/admin/gym/announcements/<aid>', methods=['DELETE'])
+@login_required
+def admin_delete_gym_announcement(aid):
+    if gym_announcements_col is None:
+        return jsonify({'error': 'DB unavailable'}), 500
+    oid = safe_oid(aid)
+    if not oid:
+        return jsonify({'error': 'Invalid id'}), 400
+    gym_announcements_col.delete_one({'_id': oid})
+    return jsonify({'status': 'deleted'})
+
+@app.route('/api/client/gym/announcements', methods=['GET'])
+@client_login_required
+def client_get_gym_announcements():
+    if gym_announcements_col is None:
+        return jsonify([]), 200
+    docs = list(gym_announcements_col.find({'active': True}).sort('created', -1).limit(10))
+    for d in docs:
+        d['_id'] = str(d['_id'])
+        d['created'] = to_ist(d.get('created'))
+    return jsonify(docs)
 
 # ═══════════════════════════════════════════════════════════════════════════════
 if __name__ == '__main__':
